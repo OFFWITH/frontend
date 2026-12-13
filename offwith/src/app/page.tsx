@@ -64,9 +64,11 @@ export default function InputPage() {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (typeof window !== "undefined") {
+      sessionStorage.setItem("offwith_members", JSON.stringify(members));
+    }
     router.push("/result");
   };
-
   const isMaxMembers = members.length >= 4;
 
   return (
