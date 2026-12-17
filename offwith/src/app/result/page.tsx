@@ -5,6 +5,64 @@ import { useRouter } from "next/navigation";
 import type { PersonInput } from "@/components/Input/PersonFormCard";
 
 type StatKey = "tension" | "wallet" | "joojub" | "mental" | "info";
+type ApiStatKey =
+  | "offline_energy"
+  | "spending_power"
+  | "fan_expression"
+  | "mental_defense"
+  | "information_power";
+
+interface ApiStatItem {
+  score: number;
+  description: string;
+}
+
+interface ApiCharacterInfo {
+  character_id: number;
+  name: string;
+  description: string;
+  keywords: string[];
+  image_url?: string;
+}
+
+interface ApiMemberAnalysis {
+  member_id: number;
+  name: string;
+  day_pillar?: string;
+  character: ApiCharacterInfo;
+  stats: Record<ApiStatKey, ApiStatItem>;
+}
+
+interface ApiPairCompatibility {
+  pair_id: number;
+  member_ids: number[];
+  description: string;
+  badge: string;
+}
+
+interface ApiOverallCompatibility {
+  description: string;
+  badge: string;
+}
+
+interface ApiCompatibilityInfo {
+  pairs?: ApiPairCompatibility[];
+  overall?: ApiOverallCompatibility;
+  stats?: Partial<Record<ApiStatKey, number>>;
+  total_score?: number;
+  summary?: string;
+  total_badge?: string;
+}
+
+interface ApiAnalysisResponse {
+  analysis_id: string;
+  analysis_type: string;
+  member_count: number;
+  members: ApiMemberAnalysis[];
+  compatibility?: ApiCompatibilityInfo | null;
+  caution?: string | null;
+  tip?: string | null;
+}
 
 interface StatDetail {
   key: StatKey;
@@ -16,13 +74,17 @@ interface StatDetail {
 
 interface MemberAnalysis {
   person: PersonInput;
+  memberId: number;
+  displayName: string;
+  dayPillar?: string;
   archetypeTitle: string;
   archetypeDesc: string;
+  imageUrl?: string;
   tags: string[];
   stats: StatDetail[];
 }
 
-interface PairMatch {
+interface MatchSectionData {
   id: string;
   label: string;
   ganji: string;
@@ -34,217 +96,213 @@ interface PairMatch {
   cautionTip: string;
 }
 
-const STAT_META: { key: StatKey; label: string; radarLabel: string }[] = [
-  { key: "tension", label: "오프 텐션", radarLabel: "오프 텐션" },
-  { key: "wallet", label: "지갑 화력", radarLabel: "지갑 화력" },
-  { key: "joojub", label: "주접 방식", radarLabel: "주접 방식" },
-  { key: "mental", label: "멘탈 방어", radarLabel: "멘탈 방어" },
-  { key: "info", label: "정보력", radarLabel: "티켓팅·정보력" },
-];
-
-const ARCHETYPE_POOL = [
+const STAT_META: {
+  key: StatKey;
+  apiKey: ApiStatKey;
+  label: string;
+  radarLabel: string;
+}[] = [
   {
-    title: "과몰입 서사 맛집",
-    desc: "떡밥 한 컷에서 서사 세 줄을 뽑아내며 덕질의 깊이를 채우는 감성 아카이버.",
-    tags: ["#순덕과몰입", "#동선완벽주의", "#지갑방어형"],
+    key: "tension",
+    apiKey: "offline_energy",
+    label: "오프 텐션",
+    radarLabel: "오프 텐션",
   },
   {
-    title: "포도알 헌터",
-    desc: "피켓팅 정각 0.1초 승부에서 빛을 발하는 결단력 만렙의 현장 직관러.",
-    tags: ["#이선좌격파", "#새벽광클장인", "#현장직관파"],
+    key: "wallet",
+    apiKey: "spending_power",
+    label: "지갑 화력",
+    radarLabel: "지갑 화력",
   },
   {
-    title: "강철 멘탈 대기장인",
-    desc: "긴 대기 시간과 돌발 스케줄 변경에도 흔들리지 않고 옆 사람을 안심시키는 든든한 버팀목.",
-    tags: ["#대기시간순삭", "#컨디션관리왕", "#평화주의자"],
+    key: "joojub",
+    apiKey: "fan_expression",
+    label: "주접 방식",
+    radarLabel: "주접 방식",
   },
   {
-    title: "현장 도파민 메이커",
-    desc: "특유의 리액션과 텐션으로 오프 현장 분위기를 단숨에 끌어올리는 무드 메이커.",
-    tags: ["#현장텐션만렙", "#포카교환고수", "#직관행복전도사"],
-  },
-];
-
-const GANJI_POOL = ["戊辰 · 癸卯", "壬申 · 戊辰", "甲子 · 丁巳", "丙寅 · 辛酉"];
-
-const DEFAULT_MEMBERS: PersonInput[] = [
-  {
-    id: "default-1",
-    name: "이승민",
-    gender: "FEMALE",
-    birthDate: "20030823",
-    calendarType: "SOLAR",
-    birthTime: "0952",
-    isTimeUnknown: false,
+    key: "mental",
+    apiKey: "mental_defense",
+    label: "멘탈 방어",
+    radarLabel: "멘탈 방어",
   },
   {
-    id: "default-2",
-    name: "원빈",
-    gender: "MALE",
-    birthDate: "20020302",
-    calendarType: "SOLAR",
-    birthTime: "",
-    isTimeUnknown: true,
+    key: "info",
+    apiKey: "information_power",
+    label: "정보력",
+    radarLabel: "티켓팅·정보력",
   },
 ];
-
-function hashSeed(input: string): number {
-  let hash = 0;
-  for (let i = 0; i < input.length; i += 1) {
-    hash = (hash * 31 + input.charCodeAt(i)) % 100000;
-  }
-  return Math.abs(hash);
-}
 
 function formatBirthSummary(person: PersonInput): string {
-  const raw = person.birthDate.replace(/\D/g, "");
+  const raw = String(person.birth_date ?? "").replace(/\D/g, "");
   const dateText =
     raw.length === 8
       ? `${raw.slice(0, 4)}.${raw.slice(4, 6)}.${raw.slice(6, 8)}`
-      : raw || "생년월일 미입력";
+      : raw;
+
   const genderText = person.gender === "FEMALE" ? "여" : "남";
-  const cleanTime = person.birthTime.replace(/\D/g, "");
+
+  const cleanTime = String(person.birth_time ?? "").replace(/\D/g, "");
   const timeText = person.isTimeUnknown
     ? "시각 모름"
     : cleanTime.length >= 4
-      ? cleanTime.slice(0, 4)
-      : person.birthTime || "시각 모름";
+      ? `${cleanTime.slice(0, 2)}:${cleanTime.slice(2, 4)}`
+      : String(person.birth_time ?? "").trim();
 
-  return `${person.name || "이름 없음"} (${dateText} · ${genderText} · ${timeText})`;
+  return `${person.name} (${dateText} · ${genderText} · ${timeText})`;
 }
 
-function getStatLineComment(
-  memberName: string,
-  statKey: StatKey,
-  score: number
-): string {
-  const high = score >= 78;
-  switch (statKey) {
-    case "tension":
-      return high
-        ? `사녹·음방·콘서트까지 스케줄 뜨면 일단 무조건 올출해야 직성이 풀리는 ${memberName} 스타일`
-        : `무리해서 다 뛰기보단 굵직한 본공연 위주로 컨디션 조절하면서 알차게 챙기는 편`;
-    case "wallet":
-      return high
-        ? `MD·미공포·럭드까지 싹 다 쥐어야 안심하고 필요하면 플미도 거침없이 지름`
-        : `굳이 쓸데없는 데 돈 안 쓰고 진짜 소장할 핵심 굿즈만 딱 골라서 지갑 지킴`;
-    case "joojub":
-      return high
-        ? `애정은 넘치는데 웃긴 짤이나 맥락도 서슴지 않고 밈으로 빻는 유쾌한 현장 텐션`
-        : `여운을 곱씹으며 섬세하게 감상을 남기고 타이밍 맞춰 핵심만 툭 던지는 타입`;
-    case "mental":
-      return high
-        ? `예매 실패나 줄 지연 변수가 생겨도 금방 평정심을 되찾고 다음 플랜으로 전환`
-        : `현장 변수에 마음이 조금 흔들릴 수 있으니 휴식 시간과 당 충전을 미리 챙기는 게 좋음`;
-    case "info":
-      return high
-        ? `공지·선예매·MD 수량·현장 동선까지 빠르게 파악해서 판을 정리하는 정보력`
-        : `핵심 일정 위주로 차분히 체크하며 믿을 만한 메이트의 정보와 호흡을 맞추는 편`;
-  }
-}
+function mapMemberFromApi(
+  apiMember: ApiMemberAnalysis,
+  person: PersonInput | undefined,
+  index: number
+): MemberAnalysis {
+  const displayName = apiMember.name || person?.name || `${index + 1}번째 사람`;
 
-function analyzeMember(person: PersonInput, index: number): MemberAnalysis {
-  const seed = hashSeed(
-    `${person.name}-${person.birthDate}-${person.gender}-${person.birthTime}-${index}`
-  );
-  const archetype = ARCHETYPE_POOL[seed % ARCHETYPE_POOL.length];
-
-  const stats: StatDetail[] = STAT_META.map((meta, idx) => {
-    const score = 58 + ((seed + idx * 17) % 38); // 58 ~ 95
+  const stats: StatDetail[] = STAT_META.map((meta) => {
+    const statItem = apiMember.stats[meta.apiKey];
     return {
       key: meta.key,
       label: meta.label,
       radarLabel: meta.radarLabel,
-      score,
-      summary: getStatLineComment(person.name || `${index + 1}번`, meta.key, score),
+      score: statItem?.score ?? 0,
+      summary: statItem?.description ?? "",
     };
   });
 
+  const tags = (apiMember.character.keywords ?? []).map((kw) =>
+    kw.startsWith("#") ? kw : `#${kw}`
+  );
+
   return {
-    person,
-    archetypeTitle: archetype.title,
-    archetypeDesc: archetype.desc,
-    tags: archetype.tags,
+    person: person ?? {
+      id: `member-${apiMember.member_id ?? index + 1}`,
+      name: displayName,
+      gender: "FEMALE",
+      birth_date: "",
+      calendar_type: "SOLAR",
+      birth_time: "",
+      isTimeUnknown: false,
+    },
+    memberId: apiMember.member_id ?? index + 1,
+    displayName,
+    dayPillar: apiMember.day_pillar,
+    archetypeTitle: apiMember.character.name,
+    archetypeDesc: apiMember.character.description,
+    imageUrl: apiMember.character.image_url,
+    tags,
     stats,
   };
 }
 
-function buildMatches(analyses: MemberAnalysis[]): PairMatch[] {
-  const count = analyses.length;
+function buildMatchSections(
+  apiResult: ApiAnalysisResponse,
+  analyses: MemberAnalysis[]
+): MatchSectionData[] {
+  const compat = apiResult.compatibility ?? null;
+  const ganjiAll = analyses
+    .map((m) => m.dayPillar)
+    .filter((p): p is string => Boolean(p))
+    .join(" · ");
+  const cautionText = apiResult.caution ?? "";
+  const tipText = apiResult.tip ?? "";
 
-  if (count === 1) {
+  if (apiResult.analysis_type === "individual" || analyses.length === 1) {
     const solo = analyses[0];
-    const soloName = solo.person.name || "첫 번째 사람";
-    const seed = hashSeed(soloName + solo.person.birthDate);
-    const score = 76 + (seed % 19);
+    const avgScore =
+      solo && solo.stats.length > 0
+        ? Math.round(
+            solo.stats.reduce((sum, item) => sum + item.score, 0) /
+              solo.stats.length
+          )
+        : 0;
+
     return [
       {
-        id: "solo",
-        label: `${soloName} 단독 오프`,
-        ganji: GANJI_POOL[seed % GANJI_POOL.length],
-        headline: `내 컨디션과 템포대로 자유롭게 움직이는 ${soloName} 솔로 오프`,
-        description: `${soloName}님은 혼자 움직일 때 이동 속도와 굿즈·휴식 타이밍을 스스로 조절하기 좋은 흐름이에요. 무리한 스케줄보다는 좋아하는 포인트를 확실히 즐기는 원데이 플랜이 가장 잘 맞습니다.`,
-        score,
-        badge: score >= 85 ? "완벽 솔로 플로우" : "자유로운 오프 메이트",
-        cautionTitle: "혼자 움직일수록 시간·체력 배분이 중요해요.",
-        cautionTip: `현장 대기나 이동 전 물·간식·보조배터리를 미리 챙겨두면 ${soloName}님의 오프 만족도가 훨씬 올라가요!`,
+        id: "individual",
+        label: `${solo?.displayName ?? "개인"} 분석`,
+        ganji: solo?.dayPillar ?? "",
+        headline: solo?.archetypeTitle ?? "",
+        description: compat?.summary || solo?.archetypeDesc || "",
+        score: typeof compat?.total_score === "number" ? compat.total_score : avgScore,
+        badge: compat?.total_badge || "개인 사주 분석",
+        cautionTitle: cautionText,
+        cautionTip: tipText,
       },
     ];
   }
 
-  const pairs: PairMatch[] = [];
-  for (let i = 0; i < count; i += 1) {
-    for (let j = i + 1; j < count; j += 1) {
-      const a = analyses[i];
-      const b = analyses[j];
-      const nameA = a.person.name || `${i + 1}번`;
-      const nameB = b.person.name || `${j + 1}번`;
-      const seed = hashSeed(`${nameA}-${nameB}-${a.person.birthDate}-${b.person.birthDate}`);
-      const score = 74 + (seed % 21);
+  const sections: MatchSectionData[] = [];
+  const totalScore =
+    typeof compat?.total_score === "number" ? compat.total_score : 0;
+  const totalBadge = compat?.total_badge ?? "";
+  const totalSummary = compat?.summary ?? "";
 
-      pairs.push({
-        id: `pair-${i}-${j}`,
-        label: `${nameA} X ${nameB}`,
-        ganji: GANJI_POOL[seed % GANJI_POOL.length],
-        headline: `텐션을 끌어올리는 ${nameA} × 판을 단단히 잡는 ${nameB}`,
-        description: `${nameA}님이 현장의 열기와 에너지를 띄우면, ${nameB}님이 동선과 타이밍을 정리하며 균형을 맞춰 주는 조합이에요. 서로 다른 강점이 겹치기보다 보완되는 구간이 많아 함께 오프를 뛸수록 시너지가 살아납니다.`,
-        score,
-        badge: score >= 85 ? "찰떡 오프 메이트" : "균형 잡힌 오프 조합",
-        cautionTitle: "둘 다 한정판 럭키드로우 앞에서 브레이크가 없는 조합이에요.",
-        cautionTip: `오프 전 각자 포카 교환·굿즈 상한선을 미리 정해두고 서로 한 번씩 체크해 주세요!`,
-      });
-    }
-  }
-
-  if (count >= 3) {
-    const names = analyses.map((m, idx) => m.person.name || `${idx + 1}번`);
-    const groupSeed = hashSeed(names.join("-"));
-    const groupScore = 78 + (groupSeed % 17);
-    const ganjiSummary = analyses
-      .map((_, idx) => GANJI_POOL[(groupSeed + idx) % GANJI_POOL.length].split(" · ")[0])
-      .join(" · ");
-
-    pairs.unshift({
-      id: "group-all",
-      label: `전체 (${count}인)`,
-      ganji: ganjiSummary,
-      headline: `${names.join(" · ")}, 티켓팅부터 현장 텐션까지 호흡을 맞추는 ${count}인 조합`,
-      description: `${count}명이 함께 움직일 때는 각자의 강점과 역할 분담이 핵심이에요. 현장 분위기 메이킹, 동선·시간 체크, 대기 및 정산 호흡이 맞물릴수록 단체 오프의 장점이 커집니다. 중간에 잠시 쉬어가는 타임만 함께 챙겨주세요.`,
-      score: groupScore,
-      badge: `${count}인 시너지 조합`,
-      cautionTitle: `인원이 ${count}명인 만큼 이동·집합 시간 오차가 커질 수 있어요.`,
-      cautionTip: `현장 집합 장소와 역 출구 기준 시간을 미리 고정해 두면 ${count}인 오프가 훨씬 매끄러워져요!`,
+  if (compat?.overall) {
+    sections.push({
+      id: "overall",
+      label: analyses.length >= 3 ? `전체 (${analyses.length}인)` : "종합 궁합",
+      ganji: ganjiAll,
+      headline: compat.overall.badge || totalBadge,
+      description: compat.overall.description || totalSummary,
+      score: totalScore,
+      badge: compat.overall.badge || totalBadge,
+      cautionTitle: cautionText,
+      cautionTip: tipText,
     });
   }
 
-  return pairs;
+  const memberById = new Map(analyses.map((m) => [m.memberId, m]));
+  (compat?.pairs ?? []).forEach((pair) => {
+    const pairMembers = pair.member_ids
+      .map((id) => memberById.get(id))
+      .filter((m): m is MemberAnalysis => Boolean(m));
+    const pairLabel =
+      pairMembers.length > 0
+        ? pairMembers.map((m) => m.displayName).join(" X ")
+        : `조합 ${pair.pair_id}`;
+    const pairGanji = pairMembers
+      .map((m) => m.dayPillar)
+      .filter((p): p is string => Boolean(p))
+      .join(" · ");
+
+    sections.push({
+      id: `pair-${pair.pair_id}`,
+      label: pairLabel,
+      ganji: pairGanji,
+      headline: pair.badge,
+      description: pair.description,
+      score: totalScore,
+      badge: pair.badge || totalBadge,
+      cautionTitle: cautionText,
+      cautionTip: tipText,
+    });
+  });
+
+  if (sections.length === 0) {
+    sections.push({
+      id: "group-fallback",
+      label: analyses.map((m) => m.displayName).join(" · "),
+      ganji: ganjiAll,
+      headline: totalBadge,
+      description: totalSummary,
+      score: totalScore,
+      badge: totalBadge,
+      cautionTitle: cautionText,
+      cautionTip: tipText,
+    });
+  }
+
+  return sections;
 }
 
 export default function ResultPage() {
   const router = useRouter();
-  const [members, setMembers] = useState<PersonInput[]>(DEFAULT_MEMBERS);
+  const [membersInput, setMembersInput] = useState<PersonInput[]>([]);
+  const [apiResult, setApiResult] = useState<ApiAnalysisResponse | null>(null);
   const [activeMemberIdx, setActiveMemberIdx] = useState(0);
-  const [selectedMatchId, setSelectedMatchId] = useState<string>("");
+  const [selectedMatchId, setSelectedMatchId] = useState("");
   const [expandedStats, setExpandedStats] = useState<Record<StatKey, boolean>>({
     tension: false,
     wallet: false,
@@ -253,28 +311,34 @@ export default function ResultPage() {
     info: false,
   });
   const [copied, setCopied] = useState(false);
+  const [shareImageUrl, setShareImageUrl] = useState<string | null>(null);
   const radarRef = useRef<SVGSVGElement | null>(null);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const saved = sessionStorage.getItem("offwith_members");
-    if (!saved) return;
-    try {
-      const parsed = JSON.parse(saved) as PersonInput[];
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        setMembers(parsed.slice(0, 4));
-      }
-    } catch {
-      // 파싱 실패 시 기본 샘플 유지
+
+    const savedMembers = sessionStorage.getItem("offwith_members");
+    if (savedMembers) {
+      setMembersInput(JSON.parse(savedMembers) as PersonInput[]);
+    }
+
+    const savedResult = sessionStorage.getItem("offwith_analysis_result");
+    if (savedResult) {
+      setApiResult(JSON.parse(savedResult) as ApiAnalysisResponse);
     }
   }, []);
 
-  const analyses = useMemo(
-    () => members.map((person, idx) => analyzeMember(person, idx)),
-    [members]
-  );
+  const analyses = useMemo(() => {
+    if (!apiResult?.members?.length) return [];
+    return apiResult.members.map((apiMember, idx) =>
+      mapMemberFromApi(apiMember, membersInput[idx], idx)
+    );
+  }, [apiResult, membersInput]);
 
-  const matches = useMemo(() => buildMatches(analyses), [analyses]);
+  const matches = useMemo(() => {
+    if (!apiResult || analyses.length === 0) return [];
+    return buildMatchSections(apiResult, analyses);
+  }, [apiResult, analyses]);
 
   useEffect(() => {
     if (matches.length > 0) {
@@ -283,7 +347,7 @@ export default function ResultPage() {
     setActiveMemberIdx(0);
   }, [matches]);
 
-  const currentMember = analyses[activeMemberIdx] ?? analyses[0];
+  const currentMember = analyses[activeMemberIdx];
   const currentMatch =
     matches.find((item) => item.id === selectedMatchId) ?? matches[0];
 
@@ -293,20 +357,194 @@ export default function ResultPage() {
 
   const handleCopyLink = async () => {
     if (typeof window === "undefined") return;
-    try {
-      await navigator.clipboard.writeText(window.location.href);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    }
+    await navigator.clipboard.writeText(window.location.href);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
   };
 
-  // 레이더 차트 좌표 계산 (5각형)
+  const handleOpenShareModal = () => {
+    if (typeof document === "undefined" || analyses.length === 0) return;
+
+    const count = analyses.length;
+    const isTwoRow = count >= 3;
+
+    const canvas = document.createElement("canvas");
+    canvas.width = 760;
+    canvas.height = isTwoRow ? 1040 : 780;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    ctx.fillStyle = "#FAFAFA";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.fillStyle = "#FFFFFF";
+    ctx.strokeStyle = "#320C35";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.roundRect(24, 24, canvas.width - 48, canvas.height - 48, 36);
+    ctx.fill();
+    ctx.stroke();
+
+    const headerY = 62;
+    ctx.fillStyle = "#320C35";
+    ctx.beginPath();
+    ctx.roundRect(56, headerY, 134, 42, 21);
+    ctx.fill();
+
+    ctx.fillStyle = "#F2EEBF";
+    ctx.font = "800 17px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("OFFWITH", 123, headerY + 27);
+
+    ctx.fillStyle = "#320C35";
+    ctx.textAlign = "left";
+    ctx.font = "800 26px sans-serif";
+    ctx.fillText("우리 오프 같이 뛰어도 될까?", 206, headerY + 32);
+
+    const gridX = 56;
+    const gridY = 128;
+    const gridW = canvas.width - 112;
+    const gap = 20;
+
+    const cols = count === 1 ? 1 : 2;
+    const rows = count >= 3 ? 2 : 1;
+    const cardW = cols === 1 ? Math.min(360, gridW) : (gridW - gap) / 2;
+    const cardH = 350;
+    const startX = cols === 1 ? gridX + (gridW - cardW) / 2 : gridX;
+
+    analyses.slice(0, 4).forEach((item, idx) => {
+      const col = idx % cols;
+      const row = Math.floor(idx / cols);
+      const cx = startX + col * (cardW + gap);
+      const cy = gridY + row * (cardH + gap);
+
+      ctx.fillStyle = "#FCFBF7";
+      ctx.strokeStyle = "rgba(50, 12, 53, 0.14)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(cx, cy, cardW, cardH, 26);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#320C35";
+      ctx.textAlign = "left";
+      ctx.font = "800 18px sans-serif";
+      ctx.fillText(item.displayName, cx + 22, cy + 36);
+
+      ctx.fillStyle = idx === 0 ? "#320C35" : "#EFE9B8";
+      ctx.strokeStyle = "#320C35";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(cx + cardW - 26, cy + 30, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      const circleR = 64;
+      const circleX = cx + cardW / 2;
+      const circleY = cy + 124;
+      ctx.fillStyle = "#EFE9B8";
+      ctx.strokeStyle = "#320C35";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(circleX, circleY, circleR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#320C35";
+      ctx.textAlign = "center";
+      ctx.font = "800 22px sans-serif";
+      ctx.fillText(item.archetypeTitle, circleX, cy + 228);
+
+      ctx.fillStyle = "rgba(50, 12, 53, 0.85)";
+      ctx.font = "700 20px sans-serif";
+      const plainDesc = item.archetypeDesc.replace(/\s+/g, " ").trim();
+      const charsPerLine = 10;
+      const chunkLines: string[] = [];
+
+      for (let i = 0; i < plainDesc.length; i += charsPerLine) {
+        chunkLines.push(plainDesc.slice(i, i + charsPerLine).trim());
+      }
+
+      const lineGap = 28;
+      const startTextY = cy + 264;
+      const maxAvailableLines = Math.max(
+        1,
+        Math.floor((cy + cardH - 18 - startTextY) / lineGap)
+      );
+
+      chunkLines
+        .filter(Boolean)
+        .slice(0, maxAvailableLines)
+        .forEach((line, lIdx) => {
+          ctx.fillText(line, circleX, startTextY + lIdx * lineGap);
+        });
+    });
+
+    const summaryY = gridY + rows * (cardH + gap) + 18;
+    const scoreNum =
+      typeof apiResult?.compatibility?.total_score === "number"
+        ? apiResult.compatibility.total_score
+        : currentMatch?.score ?? 0;
+    const badgeLabel =
+      apiResult?.compatibility?.total_badge || currentMatch?.badge || "";
+
+    ctx.fillStyle = "#320C35";
+    ctx.textAlign = "left";
+    ctx.font = "800 28px sans-serif";
+    ctx.fillText(`총평 : ${scoreNum}점`, 56, summaryY + 34);
+
+    if (badgeLabel) {
+      ctx.font = "800 17px sans-serif";
+      const badgeW = Math.max(150, ctx.measureText(badgeLabel).width + 40);
+      const badgeX = canvas.width - 56 - badgeW;
+      const badgeY = summaryY + 4;
+
+      ctx.fillStyle = "#EFE9B8";
+      ctx.strokeStyle = "#320C35";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(badgeX, badgeY, badgeW, 42, 21);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#320C35";
+      ctx.textAlign = "center";
+      ctx.fillText(badgeLabel, badgeX + badgeW / 2, badgeY + 27);
+    }
+
+    const barX = 56;
+    const barY = summaryY + 76;
+    const barW = canvas.width - 112;
+    const clamped = Math.min(100, Math.max(0, scoreNum));
+    const handleX = barX + (barW * clamped) / 100;
+
+    ctx.fillStyle = "#EFE9B8";
+    ctx.beginPath();
+    ctx.roundRect(barX, barY, barW, 10, 5);
+    ctx.fill();
+
+    ctx.fillStyle = "#FFFFFF";
+    ctx.strokeStyle = "#320C35";
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(handleX, barY + 5, 11, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "rgba(50, 12, 53, 0.5)";
+    ctx.font = "500 15px sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillText("0", barX, barY + 34);
+    ctx.textAlign = "right";
+    ctx.fillText("100", barX + barW, barY + 34);
+
+    setShareImageUrl(canvas.toDataURL("image/png"));
+  };
+
   const center = 130;
   const maxRadius = 78;
   const polygonPoints = useMemo(() => {
+    if (!currentMember) return "";
     return currentMember.stats
       .map((stat, i) => {
         const angle = -Math.PI / 2 + (i * 2 * Math.PI) / 5;
@@ -329,9 +567,21 @@ export default function ResultPage() {
     setActiveMemberIdx(nextIdx);
   };
 
+  if (!currentMember) {
+    return null;
+  }
+
+  const totalScoreDisplay =
+    typeof apiResult?.compatibility?.total_score === "number"
+      ? apiResult.compatibility.total_score
+      : currentMatch?.score ?? 0;
+  const totalBadgeDisplay =
+    apiResult?.compatibility?.total_badge || currentMatch?.badge || "";
+  const totalSummaryDisplay =
+    apiResult?.compatibility?.summary || currentMatch?.description || "";
+
   return (
     <div className="space-y-5 pt-5 pb-8">
-      {/* 뒤로가기 */}
       <div>
         <button
           type="button"
@@ -343,26 +593,26 @@ export default function ResultPage() {
         </button>
       </div>
 
-      {/* 상단 타이틀 & 입력 요약 */}
       <section>
         <h1 className="text-[28px] font-extrabold tracking-tight text-[#320C35]">
           우리 오프 같이 뛰어도 될까?
         </h1>
-        <div className="mt-3.5 rounded-2xl border border-[#320C35]/15 bg-white px-4 py-3.5 text-sm font-semibold leading-relaxed text-[#320C35]">
-          {members.map((person, idx) => (
-            <div key={person.id || idx}>{formatBirthSummary(person)}</div>
-          ))}
-        </div>
+        {membersInput.length > 0 && (
+          <div className="mt-3.5 rounded-2xl border border-[#320C35]/15 bg-white px-4 py-3.5 text-sm font-semibold leading-relaxed text-[#320C35]">
+            {membersInput.map((person, idx) => (
+              <div key={person.id || idx}>{formatBirthSummary(person)}</div>
+            ))}
+          </div>
+        )}
       </section>
 
-      {/* 01 · 덕질 메이트 유형 카드 */}
       <section className="rounded-3xl border border-[#320C35]/15 bg-white p-5">
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-lg font-extrabold text-[#320C35]">
             01 · 덕질 메이트 유형 카드
           </h2>
           <span className="rounded-full bg-[#F2EEBF] px-2.5 py-0.5 text-[11px] font-bold text-[#320C35]">
-            {analyses.length}인 분석
+            {apiResult?.member_count ?? analyses.length}인 분석
           </span>
         </div>
 
@@ -375,7 +625,7 @@ export default function ResultPage() {
             const isSelected = idx === activeMemberIdx;
             return (
               <div
-                key={item.person.id || idx}
+                key={item.memberId}
                 onClick={() => setActiveMemberIdx(idx)}
                 className={`flex cursor-pointer flex-col justify-between rounded-2xl border p-3.5 transition ${
                   isSelected
@@ -386,7 +636,7 @@ export default function ResultPage() {
                 <div>
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-[#320C35]">
-                      {item.person.name || `${idx + 1}번째 사람`}
+                      {item.displayName}
                     </span>
                     <span
                       className={`h-2.5 w-2.5 rounded-full border border-[#320C35] ${
@@ -395,8 +645,18 @@ export default function ResultPage() {
                     />
                   </div>
 
-                  <div className="mx-auto my-3.5 flex h-24 w-24 items-center justify-center rounded-full border border-[#320C35] bg-[#EFE9B8] text-xs font-extrabold text-[#320C35]">
-                    {item.person.name?.slice(0, 2) || `TYPE ${idx + 1}`}
+                  <div className="mx-auto my-3.5 flex h-24 w-24 items-center justify-center overflow-hidden rounded-full border border-[#320C35] bg-[#EFE9B8] text-xs font-extrabold text-[#320C35]">
+                    {item.imageUrl ? (
+                      <img
+                        src={item.imageUrl}
+                        alt={item.archetypeTitle}
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <span className="px-2 text-center break-keep">
+                        {item.displayName}
+                      </span>
+                    )}
                   </div>
 
                   <h3 className="text-center text-sm font-extrabold text-[#320C35]">
@@ -423,16 +683,17 @@ export default function ResultPage() {
         </div>
       </section>
 
-      {/* 02 · 서로의 궁합 (인원 수에 따라 단독 / 2인 / 다인 탭 자동 구성) */}
       {currentMatch && (
         <section className="rounded-3xl border border-[#320C35]/15 bg-white p-5">
           <div className="mb-3.5 flex items-center justify-between gap-2">
             <h2 className="text-lg font-extrabold text-[#320C35]">
               02 · 서로의 궁합
             </h2>
-            <span className="rounded-xl border border-[#320C35]/15 bg-[#FAFAFA] px-3 py-1 text-xs font-bold text-[#320C35]">
-              {currentMatch.ganji}
-            </span>
+            {currentMatch.ganji && (
+              <span className="rounded-xl border border-[#320C35]/15 bg-[#FAFAFA] px-3 py-1 text-xs font-bold text-[#320C35]">
+                {currentMatch.ganji}
+              </span>
+            )}
           </div>
 
           {matches.length > 1 && (
@@ -458,17 +719,18 @@ export default function ResultPage() {
           )}
 
           <div className="rounded-2xl border border-[#320C35]/10 bg-[#FCFBF7] p-4">
-            <h3 className="text-sm font-extrabold leading-snug text-[#320C35]">
-              {currentMatch.headline}
-            </h3>
-            <p className="mt-2.5 text-xs leading-relaxed text-[#320C35]/80">
+            {currentMatch.headline && (
+              <h3 className="text-sm font-extrabold leading-snug text-[#320C35]">
+                {currentMatch.headline}
+              </h3>
+            )}
+            <p className="mt-2 text-xs leading-relaxed text-[#320C35]/80">
               {currentMatch.description}
             </p>
           </div>
         </section>
       )}
 
-      {/* 03 · 덕질 능력치 데이터 대시보드 */}
       <section className="rounded-3xl border border-[#320C35]/15 bg-white p-5">
         <h2 className="text-lg font-extrabold text-[#320C35]">
           03 · 덕질 능력치 데이터 대시보드
@@ -477,13 +739,12 @@ export default function ResultPage() {
           이름 칩을 누르거나 차트 위에서 탭·드래그해 비교해 보세요.
         </p>
 
-        {/* 인원별 이름 칩 */}
         <div className="mt-3.5 flex flex-wrap gap-2">
           {analyses.map((item, idx) => {
             const active = idx === activeMemberIdx;
             return (
               <button
-                key={item.person.id || idx}
+                key={item.memberId}
                 type="button"
                 onClick={() => setActiveMemberIdx(idx)}
                 className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
@@ -492,13 +753,12 @@ export default function ResultPage() {
                     : "bg-[#EFE9B8] text-[#320C35] hover:opacity-85"
                 }`}
               >
-                {item.person.name || `${idx + 1}번째 사람`}
+                {item.displayName}
               </button>
             );
           })}
         </div>
 
-        {/* 오각형 레이더 차트 */}
         <div className="mt-4 flex justify-center rounded-2xl border border-[#320C35]/10 bg-[#FCFBF7] py-3">
           <svg
             ref={radarRef}
@@ -566,7 +826,6 @@ export default function ResultPage() {
           </svg>
         </div>
 
-        {/* 세부 능력치 아코디언 */}
         <div className="mt-4">
           <h3 className="mb-2.5 text-sm font-extrabold text-[#320C35]">
             세부 능력치
@@ -602,7 +861,7 @@ export default function ResultPage() {
                   {isOpen && (
                     <div className="mt-3 rounded-xl bg-[#EFE9B8]/80 px-3.5 py-2.5 text-xs font-medium leading-relaxed text-[#320C35]">
                       <span className="mr-1.5 font-extrabold">
-                        {currentMember.person.name || "멤버"}:
+                        {currentMember.displayName}:
                       </span>
                       <span>{stat.summary}</span>
                     </div>
@@ -614,28 +873,28 @@ export default function ResultPage() {
         </div>
       </section>
 
-      {/* 04 · 총평 */}
       {currentMatch && (
         <section className="rounded-3xl border border-[#320C35]/15 bg-white p-5">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-xl font-extrabold text-[#320C35]">
-              04 · 총평 : {currentMatch.score}점
+              04 · 총평 : {totalScoreDisplay}점
             </h2>
-            <span className="rounded-full border border-[#320C35] bg-[#EFE9B8] px-3 py-1 text-xs font-extrabold text-[#320C35]">
-              {currentMatch.badge}
-            </span>
+            {totalBadgeDisplay && (
+              <span className="rounded-full border border-[#320C35] bg-[#EFE9B8] px-3 py-1 text-xs font-extrabold text-[#320C35]">
+                {totalBadgeDisplay}
+              </span>
+            )}
           </div>
 
-          {/* 점수 슬라이더 바 */}
           <div className="mt-4">
             <div className="relative h-2 w-full rounded-full bg-[#EFE9B8]">
               <div
                 className="h-2 rounded-full bg-[#EFE9B8]"
-                style={{ width: `${currentMatch.score}%` }}
+                style={{ width: `${totalScoreDisplay}%` }}
               />
               <span
                 className="absolute top-1/2 h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-[3px] border-[#320C35] bg-white"
-                style={{ left: `${currentMatch.score}%` }}
+                style={{ left: `${totalScoreDisplay}%` }}
               />
             </div>
             <div className="mt-1.5 flex justify-between text-[11px] font-medium text-[#320C35]/50">
@@ -644,28 +903,32 @@ export default function ResultPage() {
             </div>
           </div>
 
-          <div className="mt-3 rounded-2xl border border-[#320C35]/10 bg-[#FCFBF7] p-4 text-xs leading-relaxed text-[#320C35]/85">
-            {currentMatch.description}
-          </div>
+          {totalSummaryDisplay && (
+            <div className="mt-3 rounded-2xl border border-[#320C35]/10 bg-[#FCFBF7] p-4 text-xs leading-relaxed text-[#320C35]/85">
+              {totalSummaryDisplay}
+            </div>
+          )}
         </section>
       )}
 
-      {/* 05 · 주의할 점 */}
-      {currentMatch && (
+      {currentMatch && (currentMatch.cautionTitle || currentMatch.cautionTip) && (
         <section className="rounded-3xl border border-[#320C35] bg-[#EFE9B8] p-5">
           <h2 className="text-lg font-extrabold text-[#320C35]">
             05 · 주의할 점
           </h2>
-          <p className="mt-2 text-xs font-bold leading-relaxed text-[#320C35]">
-            {currentMatch.cautionTitle}
-          </p>
-          <div className="mt-3.5 rounded-2xl bg-[#F9F6E2] px-4 py-3 text-xs font-bold leading-relaxed text-[#320C35]">
-            💡 {currentMatch.cautionTip}
-          </div>
+          {currentMatch.cautionTitle && (
+            <p className="mt-2 text-xs font-bold leading-relaxed text-[#320C35]">
+              {currentMatch.cautionTitle}
+            </p>
+          )}
+          {currentMatch.cautionTip && (
+            <div className="mt-3.5 rounded-2xl bg-[#F9F6E2] px-4 py-3 text-xs font-bold leading-relaxed text-[#320C35]">
+              💡 {currentMatch.cautionTip}
+            </div>
+          )}
         </section>
       )}
 
-      {/* 하단 액션 버튼 */}
       <div className="grid grid-cols-2 gap-3 pt-1">
         <button
           type="button"
@@ -676,12 +939,48 @@ export default function ResultPage() {
         </button>
         <button
           type="button"
-          onClick={() => router.push("/")}
+          onClick={handleOpenShareModal}
           className="rounded-2xl bg-[#260729] py-3.5 text-sm font-extrabold text-white transition hover:opacity-95 active:scale-[0.99]"
         >
-          다시 입력하기 →
+          공유 이미지 보기 →
         </button>
       </div>
+
+      {shareImageUrl && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-5"
+          onClick={() => setShareImageUrl(null)}
+        >
+          <div
+            className="w-full max-w-[390px] rounded-3xl border border-[#320C35] bg-white p-5 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-extrabold text-[#320C35]">
+                공유 이미지 저장
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShareImageUrl(null)}
+                className="p-1 text-sm text-[#320C35]/60 hover:text-[#320C35]"
+                aria-label="닫기"
+              >
+                ✕
+              </button>
+            </div>
+
+            <p className="mt-1 text-xs text-[#320C35]/65">
+              이미지를 꾹 눌러서 저장해 주세요.
+            </p>
+
+            <img
+              src={shareImageUrl}
+              alt="오프위드 총합 결과 공유 이미지"
+              className="mt-4 w-full rounded-2xl border border-[#320C35]/15"
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

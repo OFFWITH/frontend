@@ -7,15 +7,15 @@ export interface IdolPresetItem {
   name: string;
   groupName: string;
   gender: "FEMALE" | "MALE";
-  birthDate: string;
-  calendarType: "SOLAR" | "LUNAR";
+  birth_date: string;
+  calendar_type: "SOLAR" | "LUNAR";
 }
 
 // UI 확인용 샘플 데이터 (나중에 DB API로 교체)
 const SAMPLE_IDOLS: IdolPresetItem[] = [
-  { id: 1, name: "원빈", groupName: "RIIZE", gender: "MALE", birthDate: "20020302", calendarType: "SOLAR" },
-  { id: 2, name: "성찬", groupName: "RIIZE", gender: "MALE", birthDate: "20010913", calendarType: "SOLAR" },
-  { id: 3, name: "소희", groupName: "RIIZE", gender: "MALE", birthDate: "20031121", calendarType: "SOLAR" },
+  { id: 1, name: "원빈", groupName: "RIIZE", gender: "MALE", birth_date: "20020302", calendar_type: "SOLAR" },
+  { id: 2, name: "성찬", groupName: "RIIZE", gender: "MALE", birth_date: "20010913", calendar_type: "SOLAR" },
+  { id: 3, name: "소희", groupName: "RIIZE", gender: "MALE", birth_date: "20031121", calendar_type: "SOLAR" },
 ];
 
 interface IdolPresetModalProps {
@@ -119,7 +119,7 @@ export default function IdolPresetModal({
                       </span>
                     </div>
                     <span className="text-xs text-[#320C35]/60">
-                      {idol.birthDate} · {idol.gender === "MALE" ? "남성" : "여성"}
+                      {idol.birth_date} · {idol.gender === "MALE" ? "남성" : "여성"}
                     </span>
                   </button>
                 </li>
