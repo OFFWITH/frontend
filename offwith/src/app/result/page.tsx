@@ -134,6 +134,41 @@ const STAT_META: {
   },
 ];
 
+const MEMBER_CHART_PALETTE = [
+  {
+    name: "보라색",
+    chipBg: "bg-[#320C35] text-[#FAFAFA]",
+    badgeBg: "bg-[#FAFAFA] text-[#320C35]",
+    dotColor: "#320C35",
+    fill: "#320C35",
+    stroke: "#320C35",
+  },
+  {
+    name: "노란색",
+    chipBg: "bg-[#F2EEBF] text-[#320C35]",
+    badgeBg: "bg-[#FAFAFA] text-[#320C35] border-[#F2EEBF]",
+    dotColor: "#F2EEBF",
+    fill: "#F2EEBF",
+    stroke: "#F2EEBF",
+  },
+  {
+    name: "핑크색",
+    chipBg: "bg-[#C58F99] text-[#320C35]",
+    badgeBg: "bg-[#FAFAFA] text-[#320C35] border-[#F472B6]",
+    dotColor: "#C58F99",
+    fill: "#C58F99",
+    stroke: "#C58F99",
+  },
+  {
+    name: "초록색",
+    chipBg: "bg-[#87917A] text-[#320C35]",
+    badgeBg: "bg-[#FAFAFA] text-[#320C35] border-[#87917A]",
+    dotColor: "#87917A",
+    fill: "#87917A",
+    stroke: "#87917A",
+  },
+];
+
 function formatBirthSummary(person: PersonInput): string {
   const raw = String(person.birth_date ?? "").replace(/\D/g, "");
   const dateText =
@@ -151,6 +186,17 @@ function formatBirthSummary(person: PersonInput): string {
       : String(person.birth_time ?? "").trim();
 
   return `${person.name} (${dateText} · ${genderText} · ${timeText})`;
+}
+
+function formatCardDescLines(desc: string): string[] {
+  const clean = desc.trim();
+  if (!clean) return [];
+
+  const words = clean.split(/\s+/);
+  if (words.length <= 2) return [clean];
+
+  const half = Math.ceil(words.length / 2);
+  return [words.slice(0, half).join(" "), words.slice(half).join(" ")];
 }
 
 function mapMemberFromApi(
@@ -225,7 +271,8 @@ function buildMatchSections(
         ganji: solo?.dayPillar ?? "",
         headline: solo?.archetypeTitle ?? "",
         description: compat?.summary || solo?.archetypeDesc || "",
-        score: typeof compat?.total_score === "number" ? compat.total_score : avgScore,
+        score:
+          typeof compat?.total_score === "number" ? compat.total_score : avgScore,
         badge: compat?.total_badge || "개인 사주 분석",
         cautionTitle: cautionText,
         cautionTip: tipText,
@@ -301,7 +348,6 @@ export default function ResultPage() {
   const router = useRouter();
   const [membersInput, setMembersInput] = useState<PersonInput[]>([]);
   const [apiResult, setApiResult] = useState<ApiAnalysisResponse | null>(null);
-  const [activeMemberIdx, setActiveMemberIdx] = useState(0);
   const [selectedMatchId, setSelectedMatchId] = useState("");
   const [expandedStats, setExpandedStats] = useState<Record<StatKey, boolean>>({
     tension: false,
@@ -312,7 +358,13 @@ export default function ResultPage() {
   });
   const [copied, setCopied] = useState(false);
   const [shareImageUrl, setShareImageUrl] = useState<string | null>(null);
+  const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
   const radarRef = useRef<SVGSVGElement | null>(null);
+
+  const [comparedIndices, setComparedIndices] = useState<number[]>([0]);
+  const [focusMemberIdx, setFocusMemberIdx] = useState(0);
+  const [draggingMemberIdx, setDraggingMemberIdx] = useState<number | null>(null);
+  const [isChartDragOver, setIsChartDragOver] = useState(false);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -344,10 +396,16 @@ export default function ResultPage() {
     if (matches.length > 0) {
       setSelectedMatchId(matches[0].id);
     }
-    setActiveMemberIdx(0);
   }, [matches]);
 
-  const currentMember = analyses[activeMemberIdx];
+  useEffect(() => {
+    if (analyses.length > 0) {
+      setComparedIndices([0]);
+      setFocusMemberIdx(0);
+    }
+  }, [analyses.length]);
+
+  const currentMember = analyses[focusMemberIdx] ?? analyses[0];
   const currentMatch =
     matches.find((item) => item.id === selectedMatchId) ?? matches[0];
 
@@ -543,28 +601,105 @@ export default function ResultPage() {
 
   const center = 130;
   const maxRadius = 78;
-  const polygonPoints = useMemo(() => {
-    if (!currentMember) return "";
-    return currentMember.stats
-      .map((stat, i) => {
-        const angle = -Math.PI / 2 + (i * 2 * Math.PI) / 5;
-        const r = (stat.score / 100) * maxRadius;
-        const x = center + r * Math.cos(angle);
-        const y = center + r * Math.sin(angle);
-        return `${x.toFixed(1)},${y.toFixed(1)}`;
-      })
-      .join(" ");
-  }, [currentMember]);
 
-  const handleRadarPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
-    if (!radarRef.current || analyses.length <= 1) return;
-    const rect = radarRef.current.getBoundingClientRect();
-    const relX = e.clientX - rect.left;
-    const nextIdx = Math.min(
-      analyses.length - 1,
-      Math.max(0, Math.floor((relX / rect.width) * analyses.length))
-    );
-    setActiveMemberIdx(nextIdx);
+  const overlaidPolygons = useMemo(() => {
+    return comparedIndices
+      .filter((idx) => Boolean(analyses[idx]))
+      .map((idx) => {
+        const member = analyses[idx];
+        const palette =
+          MEMBER_CHART_PALETTE[idx % MEMBER_CHART_PALETTE.length];
+        const points = member.stats
+          .map((stat, i) => {
+            const angle = -Math.PI / 2 + (i * 2 * Math.PI) / 5;
+            const r = (stat.score / 100) * maxRadius;
+            const x = center + r * Math.cos(angle);
+            const y = center + r * Math.sin(angle);
+            return `${x.toFixed(1)},${y.toFixed(1)}`;
+          })
+          .join(" ");
+
+        return {
+          idx,
+          displayName: member.displayName,
+          points,
+          palette,
+        };
+      });
+  }, [analyses, comparedIndices]);
+
+  const addMemberToChart = (idx: number) => {
+    setFocusMemberIdx(idx);
+    setComparedIndices((prev) => (prev.includes(idx) ? prev : [...prev, idx]));
+  };
+
+  const handleChipClick = (idx: number) => {
+    setFocusMemberIdx(idx);
+    setComparedIndices((prev) => {
+      if (prev.length > 1 && prev.includes(idx)) {
+        const next = prev.filter((item) => item !== idx);
+        if (focusMemberIdx === idx) {
+          setFocusMemberIdx(next[next.length - 1] ?? 0);
+        }
+        return next;
+      }
+      return [idx];
+    });
+  };
+
+  const handleRemoveCompared = (idx: number) => {
+    setComparedIndices((prev) => {
+      if (prev.length <= 1) return prev;
+      const next = prev.filter((item) => item !== idx);
+      if (focusMemberIdx === idx) {
+        setFocusMemberIdx(next[next.length - 1] ?? 0);
+      }
+      return next;
+    });
+  };
+
+  const handleChipDragStart = (
+    e: React.DragEvent<HTMLButtonElement>,
+    idx: number
+  ) => {
+    setDraggingMemberIdx(idx);
+    e.dataTransfer.setData("text/plain", String(idx));
+    e.dataTransfer.effectAllowed = "copyMove";
+  };
+
+  const handleChipDragEnd = () => {
+    setDraggingMemberIdx(null);
+    setIsChartDragOver(false);
+  };
+
+  const handleChartDragOver = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    if (!isChartDragOver) {
+      setIsChartDragOver(true);
+    }
+  };
+
+  const handleChartDragLeave = () => {
+    setIsChartDragOver(false);
+  };
+
+  const handleChartDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setIsChartDragOver(false);
+
+    const rawIdx = e.dataTransfer.getData("text/plain");
+    const parsedIdx = rawIdx !== "" ? Number(rawIdx) : draggingMemberIdx;
+
+    if (
+      parsedIdx !== null &&
+      !Number.isNaN(parsedIdx) &&
+      parsedIdx >= 0 &&
+      parsedIdx < analyses.length
+    ) {
+      addMemberToChart(parsedIdx);
+    }
+    setDraggingMemberIdx(null);
   };
 
   if (!currentMember) {
@@ -622,11 +757,14 @@ export default function ResultPage() {
           }`}
         >
           {analyses.map((item, idx) => {
-            const isSelected = idx === activeMemberIdx;
+            const isSelected = comparedIndices.includes(idx);
+            const hasValidImage =
+              Boolean(item.imageUrl) && !brokenImages[item.imageUrl!];
+
             return (
               <div
                 key={item.memberId}
-                onClick={() => setActiveMemberIdx(idx)}
+                onClick={() => handleChipClick(idx)}
                 className={`flex cursor-pointer flex-col justify-between rounded-2xl border p-3.5 transition ${
                   isSelected
                     ? "border-[#320C35] bg-[#FAFAFA]"
@@ -646,10 +784,16 @@ export default function ResultPage() {
                   </div>
 
                   <div className="mx-auto my-3.5 flex h-24 w-24 items-center justify-center overflow-hidden rounded-full border border-[#320C35] bg-[#EFE9B8] text-xs font-extrabold text-[#320C35]">
-                    {item.imageUrl ? (
+                    {hasValidImage ? (
                       <img
                         src={item.imageUrl}
                         alt={item.archetypeTitle}
+                        onError={() =>
+                          setBrokenImages((prev) => ({
+                            ...prev,
+                            [item.imageUrl!]: true,
+                          }))
+                        }
                         className="h-full w-full object-cover"
                       />
                     ) : (
@@ -662,20 +806,39 @@ export default function ResultPage() {
                   <h3 className="text-center text-sm font-extrabold text-[#320C35]">
                     {item.archetypeTitle}
                   </h3>
-                  <p className="mt-1.5 text-center text-[11px] leading-relaxed text-[#320C35]/75">
-                    {item.archetypeDesc}
+                  <p className="mx-auto mt-1.5 text-center text-[11px] font-medium leading-[1.3] text-[#320C35]/75">
+                    {formatCardDescLines(item.archetypeDesc).map((line, lIdx) => (
+                      <span key={lIdx} className="block">
+                        {line}
+                      </span>
+                    ))}
                   </p>
                 </div>
 
-                <div className="mt-3 flex flex-wrap justify-center gap-1">
-                  {item.tags.map((tag) => (
-                    <span
-                      key={tag}
-                      className="rounded-full border border-[#320C35]/15 bg-white px-2 py-0.5 text-[10px] font-semibold text-[#320C35]/80"
-                    >
-                      {tag}
-                    </span>
-                  ))}
+                {/* 해시태그: 3개일 때 위 2개 / 아래 1개 배치 */}
+                <div className="mt-3 flex flex-col items-center gap-1.5">
+                  <div className="flex flex-wrap justify-center gap-1">
+                    {item.tags.slice(0, 2).map((tag) => (
+                      <span
+                        key={tag}
+                        className="rounded-full border border-[#320C35]/15 bg-white px-2.5 py-0.5 text-[10px] font-semibold text-[#320C35]/80"
+                      >
+                        {tag}
+                      </span>
+                    ))}
+                  </div>
+                  {item.tags.length > 2 && (
+                    <div className="flex flex-wrap justify-center gap-1">
+                      {item.tags.slice(2).map((tag) => (
+                        <span
+                          key={tag}
+                          className="rounded-full border border-[#320C35]/15 bg-white px-2.5 py-0.5 text-[10px] font-semibold text-[#320C35]/80"
+                        >
+                          {tag}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
             );
@@ -732,39 +895,102 @@ export default function ResultPage() {
       )}
 
       <section className="rounded-3xl border border-[#320C35]/15 bg-white p-5">
-        <h2 className="text-lg font-extrabold text-[#320C35]">
-          03 · 덕질 능력치 데이터 대시보드
-        </h2>
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-lg font-extrabold text-[#320C35]">
+            03 · 덕질 능력치 데이터 대시보드
+          </h2>
+          {comparedIndices.length > 1 && (
+            <button
+              type="button"
+              onClick={() => {
+                setComparedIndices([0]);
+                setFocusMemberIdx(0);
+              }}
+              className="rounded-full border border-[#320C35]/20 px-2.5 py-0.5 text-[11px] font-bold text-[#320C35]/75 hover:bg-[#FAF9F6]"
+            >
+              1명만 보기
+            </button>
+          )}
+        </div>
+
         <p className="mt-1 text-xs text-[#320C35]/65">
-          이름 칩을 누르거나 차트 위에서 탭·드래그해 비교해 보세요.
+          이름 칩을 그래프 위로 끌어다 놓으면 색깔별로 겹쳐서 비교할 수 있어요.
         </p>
 
+        {/* 색상별 이름 칩 */}
         <div className="mt-3.5 flex flex-wrap gap-2">
           {analyses.map((item, idx) => {
-            const active = idx === activeMemberIdx;
+            const palette =
+              MEMBER_CHART_PALETTE[idx % MEMBER_CHART_PALETTE.length];
+            const isOnChart = comparedIndices.includes(idx);
+            const isDragging = draggingMemberIdx === idx;
+
             return (
               <button
                 key={item.memberId}
                 type="button"
-                onClick={() => setActiveMemberIdx(idx)}
-                className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
-                  active
-                    ? "bg-[#320C35] text-white"
-                    : "bg-[#EFE9B8] text-[#320C35] hover:opacity-85"
-                }`}
+                draggable
+                onDragStart={(e) => handleChipDragStart(e, idx)}
+                onDragEnd={handleChipDragEnd}
+                onClick={() => handleChipClick(idx)}
+                className={`inline-flex cursor-grab items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-bold transition active:cursor-grabbing ${
+                  isOnChart
+                    ? `${palette.chipBg} shadow-xs`
+                    : "border-[#320C35]/15 bg-[#FAF9F6] text-[#320C35] hover:bg-[#F2EEBF]/40"
+                } ${isDragging ? "scale-95 opacity-50" : ""}`}
               >
-                {item.displayName}
+                <span>{item.displayName}</span>
               </button>
             );
           })}
         </div>
 
-        <div className="mt-4 flex justify-center rounded-2xl border border-[#320C35]/10 bg-[#FCFBF7] py-3">
+        {/* 겹쳐진 레이더 차트 드롭 존 */}
+        <div
+          onDragOver={handleChartDragOver}
+          onDragLeave={handleChartDragLeave}
+          onDrop={handleChartDrop}
+          className={`mt-4 flex flex-col items-center justify-center rounded-2xl border px-3 py-3 transition ${
+            isChartDragOver
+              ? "border-dashed border-[#320C35] bg-[#EFE9B8]/40 ring-2 ring-[#320C35]/15"
+              : "border-[#320C35]/10 bg-[#FCFBF7]"
+          }`}
+        >
+          <div className="mb-1 flex flex-wrap items-center justify-center gap-1.5">
+            {overlaidPolygons.map((poly) => (
+              <span
+                key={poly.idx}
+                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${poly.palette.badgeBg}`}
+              >
+                <span
+                  className="h-2 w-2 rounded-full"
+                  style={{ backgroundColor: poly.palette.dotColor }}
+                />
+                <span>{poly.displayName}</span>
+                {overlaidPolygons.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveCompared(poly.idx)}
+                    className="ml-0.5 text-[10px] opacity-70 hover:opacity-100"
+                    aria-label={`${poly.displayName} 그래프 제거`}
+                  >
+                    ✕
+                  </button>
+                )}
+              </span>
+            ))}
+          </div>
+
+          {isChartDragOver && (
+            <p className="mb-1 text-[11px] font-bold text-[#320C35]">
+              여기에 놓으면 그래프가 겹쳐서 표시돼요!
+            </p>
+          )}
+
           <svg
             ref={radarRef}
             viewBox="0 0 260 250"
-            onPointerDown={handleRadarPointerDown}
-            className="w-full max-w-[260px] cursor-pointer select-none"
+            className="w-full max-w-[260px] select-none"
           >
             {[0.35, 0.7, 1].map((scale) => {
               const ringPts = STAT_META.map((_, i) => {
@@ -816,20 +1042,50 @@ export default function ResultPage() {
               );
             })}
 
-            <polygon
-              points={polygonPoints}
-              fill="#EFE9B8"
-              fillOpacity={0.75}
-              stroke="#320C35"
-              strokeWidth={2}
-            />
+            {overlaidPolygons.map((poly) => (
+              <polygon
+                key={poly.idx}
+                points={poly.points}
+                fill={poly.palette.fill}
+                fillOpacity={overlaidPolygons.length > 1 ? 0.28 : 0.45}
+                stroke={poly.palette.stroke}
+                strokeWidth={2.2}
+                className="transition-all duration-300"
+              />
+            ))}
           </svg>
         </div>
 
         <div className="mt-4">
-          <h3 className="mb-2.5 text-sm font-extrabold text-[#320C35]">
-            세부 능력치
-          </h3>
+          <div className="mb-2.5 flex items-center justify-between">
+            <h3 className="text-sm font-extrabold text-[#320C35]">
+              세부 능력치 ({currentMember.displayName})
+            </h3>
+            {comparedIndices.length > 1 && (
+              <div className="flex gap-1">
+                {comparedIndices.map((idx) => {
+                  const m = analyses[idx];
+                  if (!m) return null;
+                  const isFocused = idx === focusMemberIdx;
+                  return (
+                    <button
+                      key={m.memberId}
+                      type="button"
+                      onClick={() => setFocusMemberIdx(idx)}
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold transition ${
+                        isFocused
+                          ? "bg-[#320C35] text-white"
+                          : "bg-[#FAF9F6] text-[#320C35]/70"
+                      }`}
+                    >
+                      {m.displayName}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
           <div className="space-y-2.5">
             {currentMember.stats.map((stat) => {
               const isOpen = expandedStats[stat.key];
@@ -911,21 +1167,17 @@ export default function ResultPage() {
         </section>
       )}
 
-      {currentMatch && (currentMatch.cautionTitle || currentMatch.cautionTip) && (
+      {currentMatch && (
         <section className="rounded-3xl border border-[#320C35] bg-[#EFE9B8] p-5">
           <h2 className="text-lg font-extrabold text-[#320C35]">
             05 · 주의할 점
           </h2>
-          {currentMatch.cautionTitle && (
-            <p className="mt-2 text-xs font-bold leading-relaxed text-[#320C35]">
-              {currentMatch.cautionTitle}
-            </p>
-          )}
-          {currentMatch.cautionTip && (
-            <div className="mt-3.5 rounded-2xl bg-[#F9F6E2] px-4 py-3 text-xs font-bold leading-relaxed text-[#320C35]">
-              💡 {currentMatch.cautionTip}
-            </div>
-          )}
+          <p className="mt-2 text-xs font-bold leading-relaxed text-[#320C35]">
+            {currentMatch.cautionTitle}
+          </p>
+          <div className="mt-3.5 rounded-2xl bg-[#F9F6E2] px-4 py-3 text-xs font-bold leading-relaxed text-[#320C35]">
+            💡 {currentMatch.cautionTip}
+          </div>
         </section>
       )}
 
