@@ -1176,35 +1176,41 @@ export default function ResultPage() {
       {currentMatch && (
         <section className="rounded-3xl border border-[#320C35]/15 bg-white p-5">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-xl font-extrabold text-[#320C35]">
+            <h2 className="text-[22px] font-extrabold tracking-tight text-[#320C35]">
               04 · 총평 : {totalScoreDisplay}점
             </h2>
             {totalBadgeDisplay && (
-              <span className="rounded-full border border-[#320C35] bg-[#EFE9B8] px-3 py-1 text-xs font-extrabold text-[#320C35]">
+              <span className="rounded-full border-[1.5px] border-[#320C35] bg-[#EFE9B8] px-4 py-1.5 text-xs font-extrabold text-[#320C35]">
                 {totalBadgeDisplay}
               </span>
             )}
           </div>
 
-          <div className="mt-4">
-            <div className="relative h-2 w-full rounded-full bg-[#EFE9B8]">
+          <div className="mt-5">
+            <div className="relative h-2.5 w-full overflow-visible rounded-full border border-[#320C35]/15 bg-[#FAF8EB]">
               <div
-                className="h-2 rounded-full bg-[#EFE9B8]"
-                style={{ width: `${totalScoreDisplay}%` }}
+                className="h-full rounded-full bg-[#EFE9B8]"
+                style={{
+                  width: `${Math.min(100, Math.max(0, totalScoreDisplay))}%`,
+                }}
               />
               <span
-                className="absolute top-1/2 h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-[3px] border-[#320C35] bg-white"
-                style={{ left: `${totalScoreDisplay}%` }}
-              />
+                className="absolute top-1/2 flex h-6 w-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-[#F2EEBF] bg-[#320C35]"
+                style={{
+                  left: `${Math.min(100, Math.max(0, totalScoreDisplay))}%`,
+                }}
+              >
+                <span className="h-2 w-2 rounded-full bg-white" />
+              </span>
             </div>
-            <div className="mt-1.5 flex justify-between text-[11px] font-medium text-[#320C35]/50">
+            <div className="mt-2 flex justify-between text-xs font-medium text-[#320C35]/50">
               <span>0</span>
               <span>100</span>
             </div>
           </div>
 
           {totalSummaryDisplay && (
-            <div className="mt-3 rounded-2xl border border-[#320C35]/10 bg-[#FCFBF7] p-4 text-xs leading-relaxed text-[#320C35]/85">
+            <div className="mt-3.5 rounded-2xl border border-[#320C35]/10 bg-[#FCFBF7] p-4 text-xs leading-relaxed text-[#320C35]/85">
               {totalSummaryDisplay}
             </div>
           )}
