@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import type { PersonInput } from "@/components/Input/PersonFormCard";
 
 type StatKey = "tension" | "wallet" | "joojub" | "mental" | "info";
@@ -134,6 +133,14 @@ const STAT_META: {
   },
 ];
 
+const STAT_EMOJI: Record<StatKey, string> = {
+  tension: "🔥",
+  wallet: "💸",
+  joojub: "💬",
+  mental: "🛡️",
+  info: "⚡",
+};
+
 const MEMBER_CHART_PALETTE = [
   {
     name: "보라색",
@@ -207,7 +214,7 @@ function mapMemberFromApi(
   const displayName = apiMember.name || person?.name || `${index + 1}번째 사람`;
 
   const stats: StatDetail[] = STAT_META.map((meta) => {
-    const statItem = apiMember.stats[meta.apiKey];
+    const statItem = apiMember.stats?.[meta.apiKey];
     return {
       key: meta.key,
       label: meta.label,
@@ -345,7 +352,6 @@ function buildMatchSections(
 }
 
 export default function ResultPage() {
-  const router = useRouter();
   const [membersInput, setMembersInput] = useState<PersonInput[]>([]);
   const [apiResult, setApiResult] = useState<ApiAnalysisResponse | null>(null);
   const [selectedMatchId, setSelectedMatchId] = useState("");
@@ -369,14 +375,18 @@ export default function ResultPage() {
   useEffect(() => {
     if (typeof window === "undefined") return;
 
-    const savedMembers = sessionStorage.getItem("offwith_members");
-    if (savedMembers) {
-      setMembersInput(JSON.parse(savedMembers) as PersonInput[]);
-    }
+    try {
+      const savedMembers = sessionStorage.getItem("offwith_members");
+      if (savedMembers) {
+        setMembersInput(JSON.parse(savedMembers) as PersonInput[]);
+      }
 
-    const savedResult = sessionStorage.getItem("offwith_analysis_result");
-    if (savedResult) {
-      setApiResult(JSON.parse(savedResult) as ApiAnalysisResponse);
+      const savedResult = sessionStorage.getItem("offwith_analysis_result");
+      if (savedResult) {
+        setApiResult(JSON.parse(savedResult) as ApiAnalysisResponse);
+      }
+    } catch {
+      // sessionStorage 파싱 실패 시 무시
     }
   }, []);
 
@@ -408,6 +418,40 @@ export default function ResultPage() {
   const currentMember = analyses[focusMemberIdx] ?? analyses[0];
   const currentMatch =
     matches.find((item) => item.id === selectedMatchId) ?? matches[0];
+
+  const compatibilityStats = useMemo(() => {
+    const stats = apiResult?.compatibility?.stats;
+    if (!stats) return null;
+
+    const mapped = STAT_META.map((meta) => {
+      const score = stats[meta.apiKey];
+      return typeof score === "number" ? { ...meta, score } : null;
+    }).filter(
+      (item): item is (typeof STAT_META)[number] & { score: number } =>
+        Boolean(item)
+    );
+
+    return mapped.length > 0 ? mapped : null;
+  }, [apiResult]);
+
+  const displayedStats = useMemo(() => {
+    if (!currentMember) return [];
+
+    if (compatibilityStats) {
+      return compatibilityStats.map((item) => {
+        const memberStat = currentMember.stats.find((s) => s.key === item.key);
+        return {
+          key: item.key,
+          label: item.label,
+          radarLabel: item.radarLabel,
+          score: item.score,
+          summary: memberStat?.summary ?? "",
+        };
+      });
+    }
+
+    return currentMember.stats;
+  }, [compatibilityStats, currentMember]);
 
   const toggleStat = (key: StatKey) => {
     setExpandedStats((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -1044,78 +1088,89 @@ export default function ResultPage() {
             ))}
           </svg>
         </div>
-
+        
         <div className="mt-4">
           <div className="mb-2.5 flex items-center justify-between">
             <h3 className="text-sm font-extrabold text-[#320C35]">
-              세부 능력치 ({currentMember.displayName})
+              세부 능력치
             </h3>
-            {comparedIndices.length > 1 && (
-              <div className="flex gap-1">
-                {comparedIndices.map((idx) => {
-                  const m = analyses[idx];
-                  if (!m) return null;
-                  const isFocused = idx === focusMemberIdx;
-                  return (
-                    <button
-                      key={m.memberId}
-                      type="button"
-                      onClick={() => setFocusMemberIdx(idx)}
-                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold transition ${
-                        isFocused
-                          ? "bg-[#320C35] text-white"
-                          : "bg-[#FAF9F6] text-[#320C35]/70"
-                      }`}
-                    >
-                      {m.displayName}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
           </div>
 
           <div className="space-y-2.5">
-            {currentMember.stats.map((stat) => {
+            {displayedStats.map((stat, statIdx) => {
               const isOpen = expandedStats[stat.key];
+              const barColor = statIdx % 2 === 0 ? "#320C35" : "#6F5871";
+              const comments = analyses
+                .map((member, mIdx) => {
+                  const memberStat = member.stats.find((s) => s.key === stat.key);
+                  return {
+                    memberId: member.memberId,
+                    name: member.displayName,
+                    summary: memberStat?.summary ?? "",
+                    isYellow: mIdx % 2 === 0,
+                  };
+                })
+                .filter((item) => Boolean(item.summary));
+
               return (
                 <div
                   key={stat.key}
-                  className="rounded-2xl border border-[#320C35]/12 bg-white px-4 py-3"
+                  className="rounded-2xl border border-[#320C35]/12 bg-white px-4 py-3.5"
                 >
                   <button
                     type="button"
                     onClick={() => toggleStat(stat.key)}
                     className="flex w-full items-center justify-between text-left"
                   >
-                    <span className="text-xs font-extrabold text-[#320C35]">
-                      {stat.label}
-                    </span>
+                    <div className="flex items-baseline gap-2">
+                      <span className="text-sm font-extrabold text-[#320C35]">
+                        {stat.label}
+                      </span>
+                      <span className="text-xs font-extrabold text-[#320C35]/75">
+                        {stat.score}점
+                      </span>
+                    </div>
                     <span className="text-[11px] font-semibold text-[#320C35]/55">
                       {isOpen ? "접기 ▴" : "자세히 보기 ▾"}
                     </span>
                   </button>
 
-                  <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-[#F2EEBF]/70">
+                  <div className="mt-2.5 h-2.5 w-full overflow-hidden rounded-full border border-[#320C35]/10 bg-white">
                     <div
-                      className="h-full rounded-full bg-[#320C35] transition-all duration-300"
-                      style={{ width: `${stat.score}%` }}
+                      className="h-full rounded-full transition-all duration-300"
+                      style={{
+                        width: `${stat.score}%`,
+                        backgroundColor: barColor,
+                      }}
                     />
                   </div>
 
-                  {isOpen && (
-                    <div className="mt-3 rounded-xl bg-[#EFE9B8]/80 px-3.5 py-2.5 text-xs font-medium leading-relaxed text-[#320C35]">
-                      <span className="mr-1.5 font-extrabold">
-                        {currentMember.displayName}:
-                      </span>
-                      <span>{stat.summary}</span>
+                  {isOpen && comments.length > 0 && (
+                    <div className="mt-3 space-y-2">
+                      {comments.map((c) => (
+                        <div
+                          key={c.memberId}
+                          className={`flex items-start gap-2 rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed text-[#320C35] ${
+                            c.isYellow
+                              ? "bg-[#EFE9B8]/85"
+                              : "border border-[#320C35]/10 bg-[#FCFBF7]"
+                          }`}
+                        >
+                          <span className="shrink-0 font-extrabold">
+                            {STAT_EMOJI[stat.key]} {c.name}:
+                          </span>
+                          <span className="font-medium text-[#320C35]/90">
+                            {c.summary}
+                          </span>
+                        </div>
+                      ))}
                     </div>
                   )}
                 </div>
               );
             })}
           </div>
-        </div>
+        </div>     
       </section>
 
       {currentMatch && (
