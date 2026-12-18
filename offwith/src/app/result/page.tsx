@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import type { PersonInput } from "@/components/Input/PersonFormCard";
 
 type StatKey = "tension" | "wallet" | "joojub" | "mental" | "info";
@@ -134,6 +133,14 @@ const STAT_META: {
   },
 ];
 
+const STAT_EMOJI: Record<StatKey, string> = {
+  tension: "🔥",
+  wallet: "💸",
+  joojub: "💬",
+  mental: "🛡️",
+  info: "⚡",
+};
+
 const MEMBER_CHART_PALETTE = [
   {
     name: "보라색",
@@ -207,7 +214,7 @@ function mapMemberFromApi(
   const displayName = apiMember.name || person?.name || `${index + 1}번째 사람`;
 
   const stats: StatDetail[] = STAT_META.map((meta) => {
-    const statItem = apiMember.stats[meta.apiKey];
+    const statItem = apiMember.stats?.[meta.apiKey];
     return {
       key: meta.key,
       label: meta.label,
@@ -345,7 +352,6 @@ function buildMatchSections(
 }
 
 export default function ResultPage() {
-  const router = useRouter();
   const [membersInput, setMembersInput] = useState<PersonInput[]>([]);
   const [apiResult, setApiResult] = useState<ApiAnalysisResponse | null>(null);
   const [selectedMatchId, setSelectedMatchId] = useState("");
@@ -369,14 +375,18 @@ export default function ResultPage() {
   useEffect(() => {
     if (typeof window === "undefined") return;
 
-    const savedMembers = sessionStorage.getItem("offwith_members");
-    if (savedMembers) {
-      setMembersInput(JSON.parse(savedMembers) as PersonInput[]);
-    }
+    try {
+      const savedMembers = sessionStorage.getItem("offwith_members");
+      if (savedMembers) {
+        setMembersInput(JSON.parse(savedMembers) as PersonInput[]);
+      }
 
-    const savedResult = sessionStorage.getItem("offwith_analysis_result");
-    if (savedResult) {
-      setApiResult(JSON.parse(savedResult) as ApiAnalysisResponse);
+      const savedResult = sessionStorage.getItem("offwith_analysis_result");
+      if (savedResult) {
+        setApiResult(JSON.parse(savedResult) as ApiAnalysisResponse);
+      }
+    } catch {
+      // sessionStorage 파싱 실패 시 무시
     }
   }, []);
 
@@ -408,6 +418,40 @@ export default function ResultPage() {
   const currentMember = analyses[focusMemberIdx] ?? analyses[0];
   const currentMatch =
     matches.find((item) => item.id === selectedMatchId) ?? matches[0];
+
+  const compatibilityStats = useMemo(() => {
+    const stats = apiResult?.compatibility?.stats;
+    if (!stats) return null;
+
+    const mapped = STAT_META.map((meta) => {
+      const score = stats[meta.apiKey];
+      return typeof score === "number" ? { ...meta, score } : null;
+    }).filter(
+      (item): item is (typeof STAT_META)[number] & { score: number } =>
+        Boolean(item)
+    );
+
+    return mapped.length > 0 ? mapped : null;
+  }, [apiResult]);
+
+  const displayedStats = useMemo(() => {
+    if (!currentMember) return [];
+
+    if (compatibilityStats) {
+      return compatibilityStats.map((item) => {
+        const memberStat = currentMember.stats.find((s) => s.key === item.key);
+        return {
+          key: item.key,
+          label: item.label,
+          radarLabel: item.radarLabel,
+          score: item.score,
+          summary: memberStat?.summary ?? "",
+        };
+      });
+    }
+
+    return currentMember.stats;
+  }, [compatibilityStats, currentMember]);
 
   const toggleStat = (key: StatKey) => {
     setExpandedStats((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -717,17 +761,6 @@ export default function ResultPage() {
 
   return (
     <div className="space-y-5 pt-5 pb-8">
-      <div>
-        <button
-          type="button"
-          onClick={() => router.push("/")}
-          className="inline-flex items-center gap-1.5 py-1 text-lg font-bold text-[#320C35] transition hover:opacity-70"
-          aria-label="입력 페이지로 돌아가기"
-        >
-          <span>←</span>
-        </button>
-      </div>
-
       <section>
         <h1 className="text-[28px] font-extrabold tracking-tight text-[#320C35]">
           우리 오프 같이 뛰어도 될까?
@@ -752,11 +785,14 @@ export default function ResultPage() {
         </div>
 
         <div
-          className={`grid gap-3 ${
-            analyses.length === 1 ? "grid-cols-1" : "grid-cols-2"
-          }`}
+          className={
+            analyses.length === 1
+              ? "flex justify-center"
+              : "grid grid-cols-2 gap-3"
+          }
         >
           {analyses.map((item, idx) => {
+            const isSolo = analyses.length === 1;
             const isSelected = comparedIndices.includes(idx);
             const hasValidImage =
               Boolean(item.imageUrl) && !brokenImages[item.imageUrl!];
@@ -765,25 +801,35 @@ export default function ResultPage() {
               <div
                 key={item.memberId}
                 onClick={() => handleChipClick(idx)}
-                className={`flex cursor-pointer flex-col justify-between rounded-2xl border p-3.5 transition ${
-                  isSelected
-                    ? "border-[#320C35] bg-[#FAFAFA]"
-                    : "border-[#320C35]/15 bg-white hover:border-[#320C35]/40"
+                className={`flex cursor-pointer flex-col justify-between rounded-[26px] border transition ${
+                  isSolo
+                    ? "w-full max-w-[330px] border-[#320C35]/12 bg-[#FCFBF7] px-5 py-5 shadow-[0_6px_20px_rgba(50,12,53,0.04)]"
+                    : isSelected
+                      ? "border-[#320C35] bg-[#FAFAFA] p-3.5"
+                      : "border-[#320C35]/15 bg-white p-3.5 hover:border-[#320C35]/40"
                 }`}
               >
                 <div>
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-[#320C35]">
+                    <span
+                      className={`font-extrabold text-[#320C35] ${
+                        isSolo ? "text-sm" : "text-xs"
+                      }`}
+                    >
                       {item.displayName}
                     </span>
                     <span
-                      className={`h-2.5 w-2.5 rounded-full border border-[#320C35] ${
-                        idx === 0 ? "bg-[#320C35]" : "bg-[#F2EEBF]"
-                      }`}
+                      className={`rounded-full border border-[#320C35] ${
+                        isSolo ? "h-3 w-3" : "h-2.5 w-2.5"
+                      } ${idx === 0 ? "bg-[#320C35]" : "bg-[#F2EEBF]"}`}
                     />
                   </div>
 
-                  <div className="mx-auto my-3.5 flex h-24 w-24 items-center justify-center overflow-hidden rounded-full border border-[#320C35] bg-[#EFE9B8] text-xs font-extrabold text-[#320C35]">
+                  <div
+                    className={`mx-auto my-3.5 flex items-center justify-center overflow-hidden rounded-full border border-[#320C35] bg-[#EFE9B8] text-xs font-extrabold text-[#320C35] ${
+                      isSolo ? "h-32 w-32" : "h-24 w-24"
+                    }`}
+                  >
                     {hasValidImage ? (
                       <img
                         src={item.imageUrl}
@@ -803,10 +849,18 @@ export default function ResultPage() {
                     )}
                   </div>
 
-                  <h3 className="text-center text-sm font-extrabold text-[#320C35]">
+                  <h3
+                    className={`text-center font-extrabold text-[#320C35] ${
+                      isSolo ? "text-lg" : "text-sm"
+                    }`}
+                  >
                     {item.archetypeTitle}
                   </h3>
-                  <p className="mx-auto mt-1.5 text-center text-[11px] font-medium leading-[1.3] text-[#320C35]/75">
+                  <p
+                    className={`mx-auto mt-1.5 text-center font-medium leading-[1.35] text-[#320C35]/75 ${
+                      isSolo ? "max-w-[240px] text-xs" : "text-[11px]"
+                    }`}
+                  >
                     {formatCardDescLines(item.archetypeDesc).map((line, lIdx) => (
                       <span key={lIdx} className="block">
                         {line}
@@ -815,30 +869,19 @@ export default function ResultPage() {
                   </p>
                 </div>
 
-                {/* 해시태그: 3개일 때 위 2개 / 아래 1개 배치 */}
-                <div className="mt-3 flex flex-col items-center gap-1.5">
-                  <div className="flex flex-wrap justify-center gap-1">
-                    {item.tags.slice(0, 2).map((tag) => (
-                      <span
-                        key={tag}
-                        className="rounded-full border border-[#320C35]/15 bg-white px-2.5 py-0.5 text-[10px] font-semibold text-[#320C35]/80"
-                      >
-                        {tag}
-                      </span>
-                    ))}
-                  </div>
-                  {item.tags.length > 2 && (
-                    <div className="flex flex-wrap justify-center gap-1">
-                      {item.tags.slice(2).map((tag) => (
-                        <span
-                          key={tag}
-                          className="rounded-full border border-[#320C35]/15 bg-white px-2.5 py-0.5 text-[10px] font-semibold text-[#320C35]/80"
-                        >
-                          {tag}
-                        </span>
-                      ))}
-                    </div>
-                  )}
+                <div
+                  className={`mt-3.5 flex justify-center gap-1.5 ${
+                    isSolo ? "flex-nowrap" : "flex-wrap"
+                  }`}
+                >
+                  {item.tags.slice(0, 3).map((tag) => (
+                    <span
+                      key={tag}
+                      className="shrink-0 rounded-full border border-[#320C35]/15 bg-white px-2.5 py-0.5 text-[10px] font-semibold text-[#320C35]/80"
+                    >
+                      {tag}
+                    </span>
+                  ))}
                 </div>
               </div>
             );
@@ -1055,112 +1098,129 @@ export default function ResultPage() {
             ))}
           </svg>
         </div>
-
+        
         <div className="mt-4">
           <div className="mb-2.5 flex items-center justify-between">
             <h3 className="text-sm font-extrabold text-[#320C35]">
-              세부 능력치 ({currentMember.displayName})
+              세부 능력치
             </h3>
-            {comparedIndices.length > 1 && (
-              <div className="flex gap-1">
-                {comparedIndices.map((idx) => {
-                  const m = analyses[idx];
-                  if (!m) return null;
-                  const isFocused = idx === focusMemberIdx;
-                  return (
-                    <button
-                      key={m.memberId}
-                      type="button"
-                      onClick={() => setFocusMemberIdx(idx)}
-                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold transition ${
-                        isFocused
-                          ? "bg-[#320C35] text-white"
-                          : "bg-[#FAF9F6] text-[#320C35]/70"
-                      }`}
-                    >
-                      {m.displayName}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
           </div>
 
           <div className="space-y-2.5">
-            {currentMember.stats.map((stat) => {
+            {displayedStats.map((stat, statIdx) => {
               const isOpen = expandedStats[stat.key];
+              const barColor = statIdx % 2 === 0 ? "#320C35" : "#6F5871";
+              const comments = analyses
+                .map((member, mIdx) => {
+                  const memberStat = member.stats.find((s) => s.key === stat.key);
+                  return {
+                    memberId: member.memberId,
+                    name: member.displayName,
+                    summary: memberStat?.summary ?? "",
+                    isYellow: mIdx % 2 === 0,
+                  };
+                })
+                .filter((item) => Boolean(item.summary));
+
               return (
                 <div
                   key={stat.key}
-                  className="rounded-2xl border border-[#320C35]/12 bg-white px-4 py-3"
+                  className="rounded-2xl border border-[#320C35]/12 bg-white px-4 py-3.5"
                 >
                   <button
                     type="button"
                     onClick={() => toggleStat(stat.key)}
                     className="flex w-full items-center justify-between text-left"
                   >
-                    <span className="text-xs font-extrabold text-[#320C35]">
-                      {stat.label}
-                    </span>
+                    <div className="flex items-baseline gap-2">
+                      <span className="text-sm font-extrabold text-[#320C35]">
+                        {stat.label}
+                      </span>
+                      <span className="text-xs font-extrabold text-[#320C35]/75">
+                        {stat.score}점
+                      </span>
+                    </div>
                     <span className="text-[11px] font-semibold text-[#320C35]/55">
                       {isOpen ? "접기 ▴" : "자세히 보기 ▾"}
                     </span>
                   </button>
 
-                  <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-[#F2EEBF]/70">
+                  <div className="mt-2.5 h-2.5 w-full overflow-hidden rounded-full border border-[#320C35]/10 bg-white">
                     <div
-                      className="h-full rounded-full bg-[#320C35] transition-all duration-300"
-                      style={{ width: `${stat.score}%` }}
+                      className="h-full rounded-full transition-all duration-300"
+                      style={{
+                        width: `${stat.score}%`,
+                        backgroundColor: barColor,
+                      }}
                     />
                   </div>
 
-                  {isOpen && (
-                    <div className="mt-3 rounded-xl bg-[#EFE9B8]/80 px-3.5 py-2.5 text-xs font-medium leading-relaxed text-[#320C35]">
-                      <span className="mr-1.5 font-extrabold">
-                        {currentMember.displayName}:
-                      </span>
-                      <span>{stat.summary}</span>
+                  {isOpen && comments.length > 0 && (
+                    <div className="mt-3 space-y-2">
+                      {comments.map((c) => (
+                        <div
+                          key={c.memberId}
+                          className={`flex items-start gap-2 rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed text-[#320C35] ${
+                            c.isYellow
+                              ? "bg-[#EFE9B8]/85"
+                              : "border border-[#320C35]/10 bg-[#FCFBF7]"
+                          }`}
+                        >
+                          <span className="shrink-0 font-extrabold">
+                            {STAT_EMOJI[stat.key]} {c.name}:
+                          </span>
+                          <span className="font-medium text-[#320C35]/90">
+                            {c.summary}
+                          </span>
+                        </div>
+                      ))}
                     </div>
                   )}
                 </div>
               );
             })}
           </div>
-        </div>
+        </div>     
       </section>
 
       {currentMatch && (
         <section className="rounded-3xl border border-[#320C35]/15 bg-white p-5">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-xl font-extrabold text-[#320C35]">
+            <h2 className="text-[22px] font-extrabold tracking-tight text-[#320C35]">
               04 · 총평 : {totalScoreDisplay}점
             </h2>
             {totalBadgeDisplay && (
-              <span className="rounded-full border border-[#320C35] bg-[#EFE9B8] px-3 py-1 text-xs font-extrabold text-[#320C35]">
+              <span className="rounded-full border-[1.5px] border-[#320C35] bg-[#EFE9B8] px-4 py-1.5 text-xs font-extrabold text-[#320C35]">
                 {totalBadgeDisplay}
               </span>
             )}
           </div>
 
-          <div className="mt-4">
-            <div className="relative h-2 w-full rounded-full bg-[#EFE9B8]">
+          <div className="mt-5">
+            <div className="relative h-2.5 w-full overflow-visible rounded-full border border-[#320C35]/15 bg-[#FAF8EB]">
               <div
-                className="h-2 rounded-full bg-[#EFE9B8]"
-                style={{ width: `${totalScoreDisplay}%` }}
+                className="h-full rounded-full bg-[#EFE9B8]"
+                style={{
+                  width: `${Math.min(100, Math.max(0, totalScoreDisplay))}%`,
+                }}
               />
               <span
-                className="absolute top-1/2 h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-[3px] border-[#320C35] bg-white"
-                style={{ left: `${totalScoreDisplay}%` }}
-              />
+                className="absolute top-1/2 flex h-6 w-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-[#F2EEBF] bg-[#320C35]"
+                style={{
+                  left: `${Math.min(100, Math.max(0, totalScoreDisplay))}%`,
+                }}
+              >
+                <span className="h-2 w-2 rounded-full bg-white" />
+              </span>
             </div>
-            <div className="mt-1.5 flex justify-between text-[11px] font-medium text-[#320C35]/50">
+            <div className="mt-2 flex justify-between text-xs font-medium text-[#320C35]/50">
               <span>0</span>
               <span>100</span>
             </div>
           </div>
 
           {totalSummaryDisplay && (
-            <div className="mt-3 rounded-2xl border border-[#320C35]/10 bg-[#FCFBF7] p-4 text-xs leading-relaxed text-[#320C35]/85">
+            <div className="mt-3.5 rounded-2xl border border-[#320C35]/10 bg-[#FCFBF7] p-4 text-xs leading-relaxed text-[#320C35]/85">
               {totalSummaryDisplay}
             </div>
           )}
