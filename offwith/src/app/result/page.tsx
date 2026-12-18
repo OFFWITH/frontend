@@ -785,11 +785,14 @@ export default function ResultPage() {
         </div>
 
         <div
-          className={`grid gap-3 ${
-            analyses.length === 1 ? "grid-cols-1" : "grid-cols-2"
-          }`}
+          className={
+            analyses.length === 1
+              ? "flex justify-center"
+              : "grid grid-cols-2 gap-3"
+          }
         >
           {analyses.map((item, idx) => {
+            const isSolo = analyses.length === 1;
             const isSelected = comparedIndices.includes(idx);
             const hasValidImage =
               Boolean(item.imageUrl) && !brokenImages[item.imageUrl!];
@@ -798,25 +801,35 @@ export default function ResultPage() {
               <div
                 key={item.memberId}
                 onClick={() => handleChipClick(idx)}
-                className={`flex cursor-pointer flex-col justify-between rounded-2xl border p-3.5 transition ${
-                  isSelected
-                    ? "border-[#320C35] bg-[#FAFAFA]"
-                    : "border-[#320C35]/15 bg-white hover:border-[#320C35]/40"
+                className={`flex cursor-pointer flex-col justify-between rounded-[26px] border transition ${
+                  isSolo
+                    ? "w-full max-w-[330px] border-[#320C35]/12 bg-[#FCFBF7] px-5 py-5 shadow-[0_6px_20px_rgba(50,12,53,0.04)]"
+                    : isSelected
+                      ? "border-[#320C35] bg-[#FAFAFA] p-3.5"
+                      : "border-[#320C35]/15 bg-white p-3.5 hover:border-[#320C35]/40"
                 }`}
               >
                 <div>
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-[#320C35]">
+                    <span
+                      className={`font-extrabold text-[#320C35] ${
+                        isSolo ? "text-sm" : "text-xs"
+                      }`}
+                    >
                       {item.displayName}
                     </span>
                     <span
-                      className={`h-2.5 w-2.5 rounded-full border border-[#320C35] ${
-                        idx === 0 ? "bg-[#320C35]" : "bg-[#F2EEBF]"
-                      }`}
+                      className={`rounded-full border border-[#320C35] ${
+                        isSolo ? "h-3 w-3" : "h-2.5 w-2.5"
+                      } ${idx === 0 ? "bg-[#320C35]" : "bg-[#F2EEBF]"}`}
                     />
                   </div>
 
-                  <div className="mx-auto my-3.5 flex h-24 w-24 items-center justify-center overflow-hidden rounded-full border border-[#320C35] bg-[#EFE9B8] text-xs font-extrabold text-[#320C35]">
+                  <div
+                    className={`mx-auto my-3.5 flex items-center justify-center overflow-hidden rounded-full border border-[#320C35] bg-[#EFE9B8] text-xs font-extrabold text-[#320C35] ${
+                      isSolo ? "h-32 w-32" : "h-24 w-24"
+                    }`}
+                  >
                     {hasValidImage ? (
                       <img
                         src={item.imageUrl}
@@ -836,10 +849,18 @@ export default function ResultPage() {
                     )}
                   </div>
 
-                  <h3 className="text-center text-sm font-extrabold text-[#320C35]">
+                  <h3
+                    className={`text-center font-extrabold text-[#320C35] ${
+                      isSolo ? "text-lg" : "text-sm"
+                    }`}
+                  >
                     {item.archetypeTitle}
                   </h3>
-                  <p className="mx-auto mt-1.5 text-center text-[11px] font-medium leading-[1.3] text-[#320C35]/75">
+                  <p
+                    className={`mx-auto mt-1.5 text-center font-medium leading-[1.35] text-[#320C35]/75 ${
+                      isSolo ? "max-w-[240px] text-xs" : "text-[11px]"
+                    }`}
+                  >
                     {formatCardDescLines(item.archetypeDesc).map((line, lIdx) => (
                       <span key={lIdx} className="block">
                         {line}
@@ -848,30 +869,19 @@ export default function ResultPage() {
                   </p>
                 </div>
 
-                {/* 해시태그: 3개일 때 위 2개 / 아래 1개 배치 */}
-                <div className="mt-3 flex flex-col items-center gap-1.5">
-                  <div className="flex flex-wrap justify-center gap-1">
-                    {item.tags.slice(0, 2).map((tag) => (
-                      <span
-                        key={tag}
-                        className="rounded-full border border-[#320C35]/15 bg-white px-2.5 py-0.5 text-[10px] font-semibold text-[#320C35]/80"
-                      >
-                        {tag}
-                      </span>
-                    ))}
-                  </div>
-                  {item.tags.length > 2 && (
-                    <div className="flex flex-wrap justify-center gap-1">
-                      {item.tags.slice(2).map((tag) => (
-                        <span
-                          key={tag}
-                          className="rounded-full border border-[#320C35]/15 bg-white px-2.5 py-0.5 text-[10px] font-semibold text-[#320C35]/80"
-                        >
-                          {tag}
-                        </span>
-                      ))}
-                    </div>
-                  )}
+                <div
+                  className={`mt-3.5 flex justify-center gap-1.5 ${
+                    isSolo ? "flex-nowrap" : "flex-wrap"
+                  }`}
+                >
+                  {item.tags.slice(0, 3).map((tag) => (
+                    <span
+                      key={tag}
+                      className="shrink-0 rounded-full border border-[#320C35]/15 bg-white px-2.5 py-0.5 text-[10px] font-semibold text-[#320C35]/80"
+                    >
+                      {tag}
+                    </span>
+                  ))}
                 </div>
               </div>
             );
