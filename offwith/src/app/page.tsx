@@ -8,14 +8,15 @@ import PersonFormCard, {
 import IdolPresetModal, {
   type IdolPresetItem,
 } from "@/components/Input/IdolPresetModal";
+import { requestAnalyses } from "@/api/analyses";
 
 const createEmptyPerson = (index: number): PersonInput => ({
   id: `person-${index + 1}`,
   name: "",
   gender: "FEMALE",
-  birthDate: "",
-  calendarType: "SOLAR",
-  birthTime: "",
+  birth_date: "",
+  calendar_type: "SOLAR",
+  birth_time: "",
   isTimeUnknown: false,
 });
 
@@ -26,6 +27,8 @@ export default function InputPage() {
     createEmptyPerson(1),
   ]);
   const [presetTargetId, setPresetTargetId] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const handleChangeMember = (id: string, patch: Partial<PersonInput>) => {
     setMembers((prev) =>
@@ -52,9 +55,9 @@ export default function InputPage() {
               ...m,
               name: preset.name,
               gender: preset.gender,
-              birthDate: preset.birthDate,
-              calendarType: preset.calendarType,
-              birthTime: "",
+              birth_date: preset.birth_date,
+              calendar_type: preset.calendar_type,
+              birth_time: "",
               isTimeUnknown: true,
             }
           : m
@@ -62,9 +65,31 @@ export default function InputPage() {
     );
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    router.push("/result");
+    if (isSubmitting) return;
+
+    setErrorMessage(null);
+    setIsSubmitting(true);
+
+    try {
+      const data = await requestAnalyses(members);
+
+      if (typeof window !== "undefined") {
+        sessionStorage.setItem("offwith_members", JSON.stringify(members));
+        sessionStorage.setItem("offwith_analysis_result", JSON.stringify(data));
+      }
+
+      router.push("/result");
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error
+          ? err.message
+          : "사주 분석 중 문제가 발생했어요. 다시 시도해 주세요."
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const isMaxMembers = members.length >= 4;
@@ -99,9 +124,9 @@ export default function InputPage() {
       <button
         type="button"
         onClick={handleAddMember}
-        disabled={isMaxMembers}
+        disabled={isMaxMembers || isSubmitting}
         className={`mt-4 w-full rounded-2xl border py-3.5 text-xs font-bold transition ${
-          isMaxMembers
+          isMaxMembers || isSubmitting
             ? "cursor-not-allowed border-[#320C35]/15 bg-[#FAFAFA] text-[#320C35]/40"
             : "border-[#320C35]/30 bg-[#FAFAFA] text-[#320C35] hover:bg-[#F2EEBF]/40 active:scale-[0.99]"
         }`}
@@ -111,13 +136,21 @@ export default function InputPage() {
           : "+ 사람 추가하기 (최대 4명)"}
       </button>
 
+      {/* API 에러 안내 */}
+      {errorMessage && (
+        <p className="mt-3 rounded-xl border border-red-300 bg-red-50 px-3.5 py-2.5 text-xs font-bold text-red-700">
+          {errorMessage}
+        </p>
+      )}
+
       {/* 하단 CTA 버튼 */}
       <button
         type="submit"
-        className="mt-7 flex w-full items-center justify-center gap-2 rounded-2xl bg-[#320C35] py-4 text-base font-extrabold text-[#FAFAFA] shadow-sm transition active:scale-[0.99]"
+        disabled={isSubmitting}
+        className="mt-7 flex w-full items-center justify-center gap-2 rounded-2xl bg-[#320C35] py-4 text-base font-extrabold text-[#FAFAFA] shadow-sm transition active:scale-[0.99] disabled:opacity-60"
       >
-        <span>우리 오프 궁합 확인하기</span>
-        <span>→</span>
+        <span>{isSubmitting ? "사주 분석 중..." : "우리 오프 궁합 확인하기"}</span>
+        {!isSubmitting && <span>→</span>}
       </button>
 
       {/* 아이돌 프리셋 모달 */}

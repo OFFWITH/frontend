@@ -4,9 +4,9 @@ export interface PersonInput {
   id: string;
   name: string;
   gender: "FEMALE" | "MALE";
-  birthDate: string;
-  calendarType: "SOLAR" | "LUNAR";
-  birthTime: string;
+  birth_date: string;
+  calendar_type: "SOLAR" | "LUNAR";
+  birth_time: string;
   isTimeUnknown: boolean;
 }
 
@@ -124,10 +124,10 @@ export default function PersonFormCard({
             type="text"
             inputMode="numeric"
             maxLength={8}
-            value={person.birthDate}
+            value={person.birth_date}
             onChange={(e) =>
               onChange(person.id, {
-                birthDate: e.target.value.replace(/\D/g, ""),
+                birth_date: e.target.value.replace(/\D/g, ""),
               })
             }
             placeholder="YYYYMMDD"
@@ -141,12 +141,12 @@ export default function PersonFormCard({
           </label>
           <div className="grid grid-cols-2 rounded-xl border border-[#EAE6DF] bg-[#FAF9F6] p-1">
             {(["SOLAR", "LUNAR"] as const).map((cal) => {
-              const active = person.calendarType === cal;
+              const active = person.calendar_type === cal;
               return (
                 <button
                   key={cal}
                   type="button"
-                  onClick={() => onChange(person.id, { calendarType: cal })}
+                  onClick={() => onChange(person.id, { calendar_type: cal })}
                   className={`rounded-lg py-1.5 text-xs font-bold transition ${
                     active
                       ? "bg-[#320C35] text-[#FAFAFA]"
@@ -170,8 +170,8 @@ export default function PersonFormCard({
           <input
             type="text"
             disabled={person.isTimeUnknown}
-            value={person.isTimeUnknown ? "" : person.birthTime}
-            onChange={(e) => onChange(person.id, { birthTime: e.target.value })}
+            value={person.isTimeUnknown ? "" : person.birth_time}
+            onChange={(e) => onChange(person.id, { birth_time: e.target.value })}
             placeholder={person.isTimeUnknown ? "시각 모름" : "HH:MM"}
             className="w-full rounded-xl border border-[#EAE6DF] bg-[#FAF9F6] px-3.5 py-2.5 text-xs font-medium text-[#320C35] placeholder:text-[#320C35]/30 focus:border-[#320C35] focus:bg-[#FAFAFA] focus:outline-none disabled:cursor-not-allowed disabled:bg-neutral-100 disabled:text-neutral-400"
           />
@@ -179,11 +179,12 @@ export default function PersonFormCard({
           <label className="flex shrink-0 cursor-pointer items-center gap-1.5 text-xs font-semibold text-[#320C35]">
             <input
               type="checkbox"
+              value={person.birth_date ?? ""}
               checked={person.isTimeUnknown}
               onChange={(e) =>
                 onChange(person.id, {
                   isTimeUnknown: e.target.checked,
-                  birthTime: e.target.checked ? "" : person.birthTime,
+                  birth_time: e.target.checked ? "" : person.birth_time,
                 })
               }
               className="peer sr-only"
