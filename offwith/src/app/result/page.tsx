@@ -717,17 +717,6 @@ export default function ResultPage() {
 
   return (
     <div className="space-y-5 pt-5 pb-8">
-      <div>
-        <button
-          type="button"
-          onClick={() => router.push("/")}
-          className="inline-flex items-center gap-1.5 py-1 text-lg font-bold text-[#320C35] transition hover:opacity-70"
-          aria-label="입력 페이지로 돌아가기"
-        >
-          <span>←</span>
-        </button>
-      </div>
-
       <section>
         <h1 className="text-[28px] font-extrabold tracking-tight text-[#320C35]">
           우리 오프 같이 뛰어도 될까?
