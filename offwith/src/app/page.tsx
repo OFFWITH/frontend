@@ -10,8 +10,8 @@ import IdolPresetModal, {
 } from "@/components/Input/IdolPresetModal";
 import { requestAnalyses } from "@/api/analyses";
 
-const createEmptyPerson = (index: number): PersonInput => ({
-  id: `person-${index + 1}`,
+const createEmptyPerson = (id: string): PersonInput => ({
+  id,
   name: "",
   gender: "FEMALE",
   birth_date: "",
@@ -23,8 +23,7 @@ const createEmptyPerson = (index: number): PersonInput => ({
 export default function InputPage() {
   const router = useRouter();
   const [members, setMembers] = useState<PersonInput[]>([
-    createEmptyPerson(0),
-    createEmptyPerson(1),
+    createEmptyPerson("person-1"),
   ]);
   const [presetTargetId, setPresetTargetId] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -38,7 +37,7 @@ export default function InputPage() {
 
   const handleAddMember = () => {
     if (members.length >= 4) return;
-    setMembers((prev) => [...prev, createEmptyPerson(prev.length)]);
+    setMembers((prev) => [...prev, createEmptyPerson(`person-${Date.now()}`)]);
   };
 
   const handleRemoveMember = (id: string) => {
