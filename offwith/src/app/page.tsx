@@ -48,6 +48,7 @@ export default function InputPage() {
 
   const handleSelectPreset = (preset: IdolPresetItem) => {
     if (!presetTargetId) return;
+    const hasTime = Boolean(preset.birth_time && preset.birth_time.trim());
     setMembers((prev) =>
       prev.map((m) =>
         m.id === presetTargetId
@@ -57,8 +58,8 @@ export default function InputPage() {
               gender: preset.gender,
               birth_date: preset.birth_date,
               calendar_type: preset.calendar_type,
-              birth_time: "",
-              isTimeUnknown: true,
+              birth_time: hasTime ? preset.birth_time! : "",
+              isTimeUnknown: !hasTime,
             }
           : m
       )
