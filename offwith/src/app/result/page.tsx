@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { PersonInput } from "@/components/Input/PersonFormCard";
+import type { OverallCompatibility } from "@/types/analyses";
 
 type StatKey = "tension" | "wallet" | "joojub" | "mental" | "info";
 type ApiStatKey =
@@ -39,32 +40,25 @@ interface ApiPairCompatibility {
   badge: string;
 }
 
-interface ApiOverallCompatibility {
-  description: string;
-  badge: string;
-}
-
-interface ApiCompatibilityInfo {
-  pairs?: ApiPairCompatibility[];
-  overall?: ApiOverallCompatibility;
-  stats?: Partial<Record<ApiStatKey, number>>;
-  total_score?: number;
-  summary?: string;
-  total_badge?: string;
-}
-
 interface ApiAnalysisResponse {
   analysis_id: string;
   analysis_type: string;
   member_count: number;
   members: ApiMemberAnalysis[];
-  overall?: ApiOverallCompatibility | null;
+  overall?: OverallCompatibility | null;
   total_score?: number;
   summary?: string;
   total_badge?: string;
   caution?: string | null;
   tip?: string | null;
-  compatibility?: ApiCompatibilityInfo | null;
+  compatibility?: {
+    pairs?: ApiPairCompatibility[];
+    overall?: OverallCompatibility;
+    stats?: Partial<Record<ApiStatKey, number>>;
+    total_score?: number;
+    summary?: string;
+    total_badge?: string;
+  } | null;
 }
 
 interface StatDetail {
@@ -397,11 +391,20 @@ export default function ResultPage() {
     matches.find((item) => item.id === selectedMatchId) ?? matches[0];
 
   const compatibilityStats = useMemo(() => {
-    const stats = apiResult?.compatibility?.stats;
-    if (!stats) return null;
+    const isMulti = analyses.length >= 2;
+    const rawStats = isMulti
+      ? apiResult?.overall?.stats ?? apiResult?.compatibility?.stats
+      : apiResult?.compatibility?.stats;
+    if (!rawStats) return null;
 
     const mapped = STAT_META.map((meta) => {
-      const score = stats[meta.apiKey];
+      const raw = rawStats[meta.apiKey];
+      const score =
+        typeof raw === "number"
+          ? raw
+          : raw && typeof raw === "object" && typeof raw.score === "number"
+            ? raw.score
+            : null;
       return typeof score === "number" ? { ...meta, score } : null;
     }).filter(
       (item): item is (typeof STAT_META)[number] & { score: number } =>
@@ -409,7 +412,7 @@ export default function ResultPage() {
     );
 
     return mapped.length > 0 ? mapped : null;
-  }, [apiResult]);
+  }, [analyses.length, apiResult]);
 
   const displayedStats = useMemo(() => {
     if (!currentMember) return [];

@@ -43,9 +43,19 @@ export interface AnalysisMemberResponse {
   stats: AnalysisStats;
 }
 
+export type OverallStatValue = number | { score: number; description?: string };
+
 export interface OverallCompatibility {
   description: string;
   badge: string;
+  stats?: Partial<Record<
+    | "offline_energy"
+    | "spending_power"
+    | "fan_expression"
+    | "mental_defense"
+    | "information_power",
+    OverallStatValue
+  >>;
 }
 
 export interface CreateAnalysisResponse {
