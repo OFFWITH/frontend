@@ -43,11 +43,20 @@ export interface AnalysisMemberResponse {
   stats: AnalysisStats;
 }
 
+export interface OverallCompatibility {
+  description: string;
+  badge: string;
+}
+
 export interface CreateAnalysisResponse {
   analysis_id: string;
   analysis_type: "individual" | "pair" | "group" | string;
   member_count: number;
   members: AnalysisMemberResponse[];
+  overall?: OverallCompatibility | null;
+  total_score?: number;
+  summary?: string;
+  total_badge?: string;
   compatibility?: unknown | null;
   caution?: string | null;
   tip?: string | null;

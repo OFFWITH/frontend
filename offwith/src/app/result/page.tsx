@@ -58,9 +58,13 @@ interface ApiAnalysisResponse {
   analysis_type: string;
   member_count: number;
   members: ApiMemberAnalysis[];
-  compatibility?: ApiCompatibilityInfo | null;
+  overall?: ApiOverallCompatibility | null;
+  total_score?: number;
+  summary?: string;
+  total_badge?: string;
   caution?: string | null;
   tip?: string | null;
+  compatibility?: ApiCompatibilityInfo | null;
 }
 
 interface StatDetail {
@@ -254,6 +258,17 @@ function buildMatchSections(
   analyses: MemberAnalysis[]
 ): MatchSectionData[] {
   const compat = apiResult.compatibility ?? null;
+  const overall = apiResult.overall ?? compat?.overall ?? null;
+
+  // 1인이거나 overall이 null이면 '서로의 궁합' 섹션 자체를 표시하지 않음
+  if (
+    apiResult.analysis_type === "individual" ||
+    analyses.length === 1 ||
+    !overall
+  ) {
+    return [];
+  }
+
   const ganjiAll = analyses
     .map((m) => m.dayPillar)
     .filter((p): p is string => Boolean(p))
@@ -261,51 +276,27 @@ function buildMatchSections(
   const cautionText = apiResult.caution ?? "";
   const tipText = apiResult.tip ?? "";
 
-  if (apiResult.analysis_type === "individual" || analyses.length === 1) {
-    const solo = analyses[0];
-    const avgScore =
-      solo && solo.stats.length > 0
-        ? Math.round(
-            solo.stats.reduce((sum, item) => sum + item.score, 0) /
-              solo.stats.length
-          )
-        : 0;
-
-    return [
-      {
-        id: "individual",
-        label: `${solo?.displayName ?? "개인"} 분석`,
-        ganji: solo?.dayPillar ?? "",
-        headline: solo?.archetypeTitle ?? "",
-        description: compat?.summary || solo?.archetypeDesc || "",
-        score:
-          typeof compat?.total_score === "number" ? compat.total_score : avgScore,
-        badge: compat?.total_badge || "개인 사주 분석",
-        cautionTitle: cautionText,
-        cautionTip: tipText,
-      },
-    ];
-  }
-
-  const sections: MatchSectionData[] = [];
   const totalScore =
-    typeof compat?.total_score === "number" ? compat.total_score : 0;
-  const totalBadge = compat?.total_badge ?? "";
-  const totalSummary = compat?.summary ?? "";
+    typeof apiResult.total_score === "number"
+      ? apiResult.total_score
+      : typeof compat?.total_score === "number"
+        ? compat.total_score
+        : 0;
+  const totalBadge = apiResult.total_badge ?? compat?.total_badge ?? "";
 
-  if (compat?.overall) {
-    sections.push({
+  const sections: MatchSectionData[] = [
+    {
       id: "overall",
       label: analyses.length >= 3 ? `전체 (${analyses.length}인)` : "종합 궁합",
       ganji: ganjiAll,
-      headline: compat.overall.badge || totalBadge,
-      description: compat.overall.description || totalSummary,
+      headline: overall.badge || totalBadge,
+      description: overall.description || apiResult.summary || "",
       score: totalScore,
-      badge: compat.overall.badge || totalBadge,
+      badge: overall.badge || totalBadge,
       cautionTitle: cautionText,
       cautionTip: tipText,
-    });
-  }
+    },
+  ];
 
   const memberById = new Map(analyses.map((m) => [m.memberId, m]));
   (compat?.pairs ?? []).forEach((pair) => {
@@ -333,20 +324,6 @@ function buildMatchSections(
       cautionTip: tipText,
     });
   });
-
-  if (sections.length === 0) {
-    sections.push({
-      id: "group-fallback",
-      label: analyses.map((m) => m.displayName).join(" · "),
-      ganji: ganjiAll,
-      headline: totalBadge,
-      description: totalSummary,
-      score: totalScore,
-      badge: totalBadge,
-      cautionTitle: cautionText,
-      cautionTip: tipText,
-    });
-  }
 
   return sections;
 }
@@ -584,12 +561,16 @@ export default function ResultPage() {
 
     const summaryY = gridY + rows * (cardH + gap) + 18;
     const scoreNum =
-      typeof apiResult?.compatibility?.total_score === "number"
-        ? apiResult.compatibility.total_score
-        : currentMatch?.score ?? 0;
+      typeof apiResult?.total_score === "number"
+        ? apiResult.total_score
+        : typeof apiResult?.compatibility?.total_score === "number"
+          ? apiResult.compatibility.total_score
+          : currentMatch?.score ?? 0;
     const badgeLabel =
-      apiResult?.compatibility?.total_badge || currentMatch?.badge || "";
-
+      apiResult?.total_badge ||
+      apiResult?.compatibility?.total_badge ||
+      currentMatch?.badge ||
+      "";
     ctx.fillStyle = "#320C35";
     ctx.textAlign = "left";
     ctx.font = "800 28px sans-serif";
@@ -750,14 +731,32 @@ export default function ResultPage() {
     return null;
   }
 
-  const totalScoreDisplay =
-    typeof apiResult?.compatibility?.total_score === "number"
-      ? apiResult.compatibility.total_score
-      : currentMatch?.score ?? 0;
+const totalScoreDisplay =
+    typeof apiResult?.total_score === "number"
+      ? apiResult.total_score
+      : typeof apiResult?.compatibility?.total_score === "number"
+        ? apiResult.compatibility.total_score
+        : currentMatch?.score ?? 0;
+
   const totalBadgeDisplay =
-    apiResult?.compatibility?.total_badge || currentMatch?.badge || "";
+    apiResult?.total_badge ||
+    apiResult?.compatibility?.total_badge ||
+    currentMatch?.badge ||
+    "";
+
   const totalSummaryDisplay =
-    apiResult?.compatibility?.summary || currentMatch?.description || "";
+    apiResult?.summary ||
+    apiResult?.compatibility?.summary ||
+    currentMatch?.description ||
+    "";
+
+  const cautionTextDisplay = apiResult?.caution ?? currentMatch?.cautionTitle ?? "";
+  const tipTextDisplay = apiResult?.tip ?? currentMatch?.cautionTip ?? "";
+
+  const showMatchSection = Boolean(currentMatch);
+  const dashboardNum = showMatchSection ? "03" : "02";
+  const summaryNum = showMatchSection ? "04" : "03";
+  const cautionNum = showMatchSection ? "05" : "04";
 
   return (
     <div className="space-y-5 pt-5 pb-8">
@@ -889,6 +888,7 @@ export default function ResultPage() {
         </div>
       </section>
 
+
       {currentMatch && (
         <section className="rounded-3xl border border-[#320C35]/15 bg-white p-5">
           <div className="mb-3.5 flex items-center justify-between gap-2">
@@ -940,7 +940,7 @@ export default function ResultPage() {
       <section className="rounded-3xl border border-[#320C35]/15 bg-white p-5">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-lg font-extrabold text-[#320C35]">
-            03 · 덕질 능력치 데이터 대시보드
+            {dashboardNum} · 덕질 능력치 데이터 대시보드
           </h2>
           {comparedIndices.length > 1 && (
             <button
@@ -1183,61 +1183,64 @@ export default function ResultPage() {
         </div>     
       </section>
 
-      {currentMatch && (
-        <section className="rounded-3xl border border-[#320C35]/15 bg-white p-5">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-[22px] font-extrabold tracking-tight text-[#320C35]">
-              04 · 총평 : {totalScoreDisplay}점
-            </h2>
-            {totalBadgeDisplay && (
-              <span className="rounded-full border-[1.5px] border-[#320C35] bg-[#EFE9B8] px-4 py-1.5 text-xs font-extrabold text-[#320C35]">
-                {totalBadgeDisplay}
-              </span>
-            )}
-          </div>
-
-          <div className="mt-5">
-            <div className="relative h-2.5 w-full overflow-visible rounded-full border border-[#320C35]/15 bg-[#FAF8EB]">
-              <div
-                className="h-full rounded-full bg-[#EFE9B8]"
-                style={{
-                  width: `${Math.min(100, Math.max(0, totalScoreDisplay))}%`,
-                }}
-              />
-              <span
-                className="absolute top-1/2 flex h-6 w-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-[#F2EEBF] bg-[#320C35]"
-                style={{
-                  left: `${Math.min(100, Math.max(0, totalScoreDisplay))}%`,
-                }}
-              >
-                <span className="h-2 w-2 rounded-full bg-white" />
-              </span>
-            </div>
-            <div className="mt-2 flex justify-between text-xs font-medium text-[#320C35]/50">
-              <span>0</span>
-              <span>100</span>
-            </div>
-          </div>
-
-          {totalSummaryDisplay && (
-            <div className="mt-3.5 rounded-2xl border border-[#320C35]/10 bg-[#FCFBF7] p-4 text-xs leading-relaxed text-[#320C35]/85">
-              {totalSummaryDisplay}
-            </div>
+      <section className="rounded-3xl border border-[#320C35]/15 bg-white p-5">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-[22px] font-extrabold tracking-tight text-[#320C35]">
+            {summaryNum} · 총평 : {totalScoreDisplay}점
+          </h2>
+          {totalBadgeDisplay && (
+            <span className="rounded-full border-[1.5px] border-[#320C35] bg-[#EFE9B8] px-4 py-1.5 text-xs font-extrabold text-[#320C35]">
+              {totalBadgeDisplay}
+            </span>
           )}
-        </section>
-      )}
+        </div>
 
-      {currentMatch && (
+        <div className="mt-5">
+          <div className="relative h-2.5 w-full overflow-visible rounded-full border border-[#320C35]/15 bg-[#FAF8EB]">
+            <div
+              className="h-full rounded-full bg-[#EFE9B8]"
+              style={{
+                width: `${Math.min(100, Math.max(0, totalScoreDisplay))}%`,
+              }}
+            />
+            <span
+              className="absolute top-1/2 flex h-6 w-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-[#F2EEBF] bg-[#320C35]"
+              style={{
+                left: `${Math.min(100, Math.max(0, totalScoreDisplay))}%`,
+              }}
+            >
+              <span className="h-2 w-2 rounded-full bg-white" />
+            </span>
+          </div>
+          <div className="mt-2 flex justify-between text-xs font-medium text-[#320C35]/50">
+            <span>0</span>
+            <span>100</span>
+          </div>
+        </div>
+
+        {totalSummaryDisplay && (
+          <div className="mt-3.5 rounded-2xl border border-[#320C35]/10 bg-[#FCFBF7] p-4 text-xs leading-relaxed text-[#320C35]/85">
+            {totalSummaryDisplay}
+          </div>
+        )}
+      </section>
+      
+
+      {(cautionTextDisplay || tipTextDisplay) && (
         <section className="rounded-3xl border border-[#320C35] bg-[#EFE9B8] p-5">
           <h2 className="text-lg font-extrabold text-[#320C35]">
-            05 · 주의할 점
+            {cautionNum} · 주의할 점
           </h2>
-          <p className="mt-2 text-xs font-bold leading-relaxed text-[#320C35]">
-            {currentMatch.cautionTitle}
-          </p>
-          <div className="mt-3.5 rounded-2xl bg-[#F9F6E2] px-4 py-3 text-xs font-bold leading-relaxed text-[#320C35]">
-            💡 {currentMatch.cautionTip}
-          </div>
+          {cautionTextDisplay && (
+            <p className="mt-2 text-xs font-bold leading-relaxed text-[#320C35]">
+              {cautionTextDisplay}
+            </p>
+          )}
+          {tipTextDisplay && (
+            <div className="mt-3.5 rounded-2xl bg-[#F9F6E2] px-4 py-3 text-xs font-bold leading-relaxed text-[#320C35]">
+              💡 {tipTextDisplay}
+            </div>
+          )}
         </section>
       )}
 
