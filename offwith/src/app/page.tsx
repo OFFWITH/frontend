@@ -80,7 +80,12 @@ export default function InputPage() {
         sessionStorage.setItem("offwith_analysis_result", JSON.stringify(data));
       }
 
-      router.push("/result");
+      const analysisId = data?.analysis_id;
+      router.push(
+        analysisId
+          ? `/result?id=${encodeURIComponent(analysisId)}`
+          : "/result"
+      );
     } catch (err) {
       setErrorMessage(
         err instanceof Error

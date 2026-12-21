@@ -1,8 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import type { PersonInput } from "@/components/Input/PersonFormCard";
-import type { OverallCompatibility } from "@/types/analyses";
+import type {
+  AnalysisMemberResponse,
+  CreateAnalysisResponse,
+  OverallCompatibility,
+} from "@/types/analyses";
 
 type StatKey = "tension" | "wallet" | "joojub" | "mental" | "info";
 type ApiStatKey =
@@ -12,27 +17,6 @@ type ApiStatKey =
   | "mental_defense"
   | "information_power";
 
-interface ApiStatItem {
-  score: number;
-  description: string;
-}
-
-interface ApiCharacterInfo {
-  character_id: number;
-  name: string;
-  description: string;
-  keywords: string[];
-  image_url?: string;
-}
-
-interface ApiMemberAnalysis {
-  member_id: number;
-  name: string;
-  day_pillar?: string;
-  character: ApiCharacterInfo;
-  stats: Record<ApiStatKey, ApiStatItem>;
-}
-
 interface ApiPairCompatibility {
   pair_id: number;
   member_ids: number[];
@@ -40,17 +24,7 @@ interface ApiPairCompatibility {
   badge: string;
 }
 
-interface ApiAnalysisResponse {
-  analysis_id: string;
-  analysis_type: string;
-  member_count: number;
-  members: ApiMemberAnalysis[];
-  overall?: OverallCompatibility | null;
-  total_score?: number;
-  summary?: string;
-  total_badge?: string;
-  caution?: string | null;
-  tip?: string | null;
+interface ApiAnalysisResponse extends Omit<CreateAnalysisResponse, "compatibility"> {
   compatibility?: {
     pairs?: ApiPairCompatibility[];
     overall?: OverallCompatibility;
@@ -93,42 +67,21 @@ interface MatchSectionData {
   cautionTip: string;
 }
 
+const API_BASE_URL = (
+  process.env.NEXT_PUBLIC_API_BASE_URL ?? "https://offwith-api.duckdns.org"
+).replace(/\/+$/, "");
+
 const STAT_META: {
   key: StatKey;
   apiKey: ApiStatKey;
   label: string;
   radarLabel: string;
 }[] = [
-  {
-    key: "tension",
-    apiKey: "offline_energy",
-    label: "오프 텐션",
-    radarLabel: "오프 텐션",
-  },
-  {
-    key: "wallet",
-    apiKey: "spending_power",
-    label: "지갑 화력",
-    radarLabel: "지갑 화력",
-  },
-  {
-    key: "joojub",
-    apiKey: "fan_expression",
-    label: "주접 방식",
-    radarLabel: "주접 방식",
-  },
-  {
-    key: "mental",
-    apiKey: "mental_defense",
-    label: "멘탈 방어",
-    radarLabel: "멘탈 방어",
-  },
-  {
-    key: "info",
-    apiKey: "information_power",
-    label: "정보력",
-    radarLabel: "티켓팅·정보력",
-  },
+  { key: "tension", apiKey: "offline_energy", label: "오프 텐션", radarLabel: "오프 텐션" },
+  { key: "wallet", apiKey: "spending_power", label: "지갑 화력", radarLabel: "지갑 화력" },
+  { key: "joojub", apiKey: "fan_expression", label: "주접 방식", radarLabel: "주접 방식" },
+  { key: "mental", apiKey: "mental_defense", label: "멘탈 방어", radarLabel: "멘탈 방어" },
+  { key: "info", apiKey: "information_power", label: "정보력", radarLabel: "티켓팅·정보력" },
 ];
 
 const STAT_EMOJI: Record<StatKey, string> = {
@@ -205,7 +158,7 @@ function formatCardDescLines(desc: string): string[] {
 }
 
 function mapMemberFromApi(
-  apiMember: ApiMemberAnalysis,
+  apiMember: AnalysisMemberResponse,
   person: PersonInput | undefined,
   index: number
 ): MemberAnalysis {
@@ -254,7 +207,6 @@ function buildMatchSections(
   const compat = apiResult.compatibility ?? null;
   const overall = apiResult.overall ?? compat?.overall ?? null;
 
-  // 1인이거나 overall이 null이면 '서로의 궁합' 섹션 자체를 표시하지 않음
   if (
     apiResult.analysis_type === "individual" ||
     analyses.length === 1 ||
@@ -322,9 +274,15 @@ function buildMatchSections(
   return sections;
 }
 
-export default function ResultPage() {
+function ResultPageContent() {
+  const searchParams = useSearchParams();
+  const queryAnalysisId =
+    searchParams.get("id") ?? searchParams.get("analysis_id") ?? "";
+
   const [membersInput, setMembersInput] = useState<PersonInput[]>([]);
   const [apiResult, setApiResult] = useState<ApiAnalysisResponse | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [selectedMatchId, setSelectedMatchId] = useState("");
   const [expandedStats, setExpandedStats] = useState<Record<StatKey, boolean>>({
     tension: false,
@@ -346,20 +304,98 @@ export default function ResultPage() {
   useEffect(() => {
     if (typeof window === "undefined") return;
 
-    try {
-      const savedMembers = sessionStorage.getItem("offwith_members");
-      if (savedMembers) {
-        setMembersInput(JSON.parse(savedMembers) as PersonInput[]);
+    let cancelled = false;
+    const controller = new AbortController();
+
+    async function loadResult() {
+      setIsLoading(true);
+      setErrorMessage(null);
+
+      let cachedResult: ApiAnalysisResponse | null = null;
+      try {
+        const savedMembers = sessionStorage.getItem("offwith_members");
+        if (savedMembers) {
+          setMembersInput(JSON.parse(savedMembers) as PersonInput[]);
+        }
+
+        const savedResult = sessionStorage.getItem("offwith_analysis_result");
+        if (savedResult) {
+          cachedResult = JSON.parse(savedResult) as ApiAnalysisResponse;
+        }
+      } catch {
+        // sessionStorage 파싱 실패 시 무시
       }
 
-      const savedResult = sessionStorage.getItem("offwith_analysis_result");
-      if (savedResult) {
-        setApiResult(JSON.parse(savedResult) as ApiAnalysisResponse);
+      const targetId = queryAnalysisId || cachedResult?.analysis_id || "";
+
+      if (!targetId) {
+        if (!cancelled) {
+          setApiResult(cachedResult);
+          setIsLoading(false);
+        }
+        return;
       }
-    } catch {
-      // sessionStorage 파싱 실패 시 무시
+
+      // URL에 id가 없는데 세션에 analysis_id가 있으면 주소창도 동기화
+      if (!queryAnalysisId && cachedResult?.analysis_id) {
+        const nextUrl = new URL(window.location.href);
+        nextUrl.searchParams.set("id", cachedResult.analysis_id);
+        window.history.replaceState(null, "", nextUrl.toString());
+      }
+
+      if (cachedResult && cachedResult.analysis_id === targetId) {
+        setApiResult(cachedResult);
+      }
+
+      try {
+        const res = await fetch(
+          `${API_BASE_URL}/api/analyses/${encodeURIComponent(targetId)}`,
+          {
+            method: "GET",
+            cache: "no-store",
+            signal: controller.signal,
+          }
+        );
+
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+
+        const freshData = (await res.json()) as ApiAnalysisResponse;
+        if (cancelled) return;
+
+        setApiResult(freshData);
+        try {
+          sessionStorage.setItem(
+            "offwith_analysis_result",
+            JSON.stringify(freshData)
+          );
+        } catch {
+          // 용량 초과 등 무시
+        }
+      } catch (err) {
+        if (cancelled || controller.signal.aborted) return;
+
+        if (cachedResult && cachedResult.analysis_id === targetId) {
+          setApiResult(cachedResult);
+        } else {
+          setErrorMessage("분석 결과를 불러오지 못했어요. 링크를 다시 확인해 주세요.");
+          console.error("Failed to fetch analysis:", err);
+        }
+      } finally {
+        if (!cancelled) {
+          setIsLoading(false);
+        }
+      }
     }
-  }, []);
+
+    loadResult();
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [queryAnalysisId]);
 
   const analyses = useMemo(() => {
     if (!apiResult?.members?.length) return [];
@@ -439,7 +475,14 @@ export default function ResultPage() {
 
   const handleCopyLink = async () => {
     if (typeof window === "undefined") return;
-    await navigator.clipboard.writeText(window.location.href);
+
+    const shareUrl = new URL(window.location.href);
+    const idToShare = queryAnalysisId || apiResult?.analysis_id;
+    if (idToShare) {
+      shareUrl.searchParams.set("id", idToShare);
+    }
+
+    await navigator.clipboard.writeText(shareUrl.toString());
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
@@ -730,11 +773,23 @@ export default function ResultPage() {
     setDraggingMemberIdx(null);
   };
 
-  if (!currentMember) {
-    return null;
+  if (isLoading && !currentMember) {
+    return (
+      <div className="rounded-3xl border border-[#320C35]/15 bg-white p-6 text-center text-sm font-bold text-[#320C35]">
+        분석 결과를 불러오는 중이에요...
+      </div>
+    );
   }
 
-const totalScoreDisplay =
+  if (!currentMember) {
+    return (
+      <div className="rounded-3xl border border-[#320C35]/15 bg-white p-6 text-center text-sm font-bold text-[#320C35]">
+        {errorMessage ?? "표시할 분석 결과가 없어요."}
+      </div>
+    );
+  }
+
+  const totalScoreDisplay =
     typeof apiResult?.total_score === "number"
       ? apiResult.total_score
       : typeof apiResult?.compatibility?.total_score === "number"
@@ -891,7 +946,6 @@ const totalScoreDisplay =
         </div>
       </section>
 
-
       {currentMatch && (
         <section className="rounded-3xl border border-[#320C35]/15 bg-white p-5">
           <div className="mb-3.5 flex items-center justify-between gap-2">
@@ -963,7 +1017,6 @@ const totalScoreDisplay =
           이름 칩을 그래프 위로 끌어다 놓으면 색깔별로 겹쳐서 비교할 수 있어요.
         </p>
 
-        {/* 색상별 이름 칩 */}
         <div className="mt-3.5 flex flex-wrap gap-2">
           {analyses.map((item, idx) => {
             const palette =
@@ -991,7 +1044,6 @@ const totalScoreDisplay =
           })}
         </div>
 
-        {/* 겹쳐진 레이더 차트 드롭 존 */}
         <div
           onDragOver={handleChartDragOver}
           onDragLeave={handleChartDragLeave}
@@ -1101,7 +1153,7 @@ const totalScoreDisplay =
             ))}
           </svg>
         </div>
-        
+
         <div className="mt-4">
           <div className="mb-2.5 flex items-center justify-between">
             <h3 className="text-sm font-extrabold text-[#320C35]">
@@ -1183,7 +1235,7 @@ const totalScoreDisplay =
               );
             })}
           </div>
-        </div>     
+        </div>
       </section>
 
       <section className="rounded-3xl border border-[#320C35]/15 bg-white p-5">
@@ -1227,7 +1279,6 @@ const totalScoreDisplay =
           </div>
         )}
       </section>
-      
 
       {(cautionTextDisplay || tipTextDisplay) && (
         <section className="rounded-3xl border border-[#320C35] bg-[#EFE9B8] p-5">
@@ -1300,5 +1351,19 @@ const totalScoreDisplay =
         </div>
       )}
     </div>
+  );
+}
+
+export default function ResultPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="mt-5 rounded-2xl border border-[#320C35]/15 bg-white px-4 py-3 text-center text-xs font-bold text-[#320C35]">
+          분석 결과를 불러오는 중이에요...
+        </div>
+      }
+    >
+      <ResultPageContent />
+    </Suspense>
   );
 }
