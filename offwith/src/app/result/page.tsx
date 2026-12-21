@@ -168,7 +168,7 @@ const MEMBER_CHART_PALETTE = [
   },
   {
     name: "초록색",
-    chipBg: "bg-[#87917A] text-[#320C35]",
+    chipBg: "bg-[#87917A] text-[#fafafa] border-[#320C35]",
     badgeBg: "bg-[#FAFAFA] text-[#320C35] border-[#87917A]",
     dotColor: "#87917A",
     fill: "#87917A",
@@ -826,8 +826,8 @@ export default function ResultPage() {
                   </div>
 
                   <div
-                    className={`mx-auto my-3.5 flex items-center justify-center overflow-hidden rounded-full border border-[#320C35] bg-[#EFE9B8] text-xs font-extrabold text-[#320C35] ${
-                      isSolo ? "h-32 w-32" : "h-24 w-24"
+                    className={`mx-auto my-3.5 flex items-center justify-center overflow-hidden rounded-full border border-[#320C35] bg-[#FAFAFA] text-xs font-extrabold text-[#320C35] ${
+                      isSolo ? "h-32 w-32 p-4" : "h-24 w-24 p-3"
                     }`}
                   >
                     {hasValidImage ? (
@@ -840,7 +840,7 @@ export default function ResultPage() {
                             [item.imageUrl!]: true,
                           }))
                         }
-                        className="h-full w-full object-cover"
+                        className="h-full w-full object-contain"
                       />
                     ) : (
                       <span className="px-2 text-center break-keep">
