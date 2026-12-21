@@ -19,7 +19,7 @@ interface PersonFormCardProps {
 }
 
 const ORDER_LABELS = [
-  "첫 번째 사람 (나)",
+  "첫 번째 사람",
   "두 번째 사람",
   "세 번째 사람",
   "네 번째 사람",
@@ -49,28 +49,26 @@ export default function PersonFormCard({
           </h2>
         </div>
 
-        {!isMe && (
-          <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => onOpenPreset?.(person.id)}
+            className="inline-flex items-center gap-1 rounded-full border border-[#320C35] bg-[#F2EEBF] px-3 py-1 text-xs font-bold text-[#320C35] transition active:scale-95"
+          >
+            <span>🏷️</span>
+            <span>아이돌 프리셋</span>
+          </button>
+          {!isMe && onRemove && (
             <button
               type="button"
-              onClick={() => onOpenPreset?.(person.id)}
-              className="inline-flex items-center gap-1 rounded-full border border-[#320C35] bg-[#F2EEBF] px-3 py-1 text-xs font-bold text-[#320C35] transition active:scale-95"
+              onClick={() => onRemove(person.id)}
+              className="flex h-7 w-7 items-center justify-center rounded-full text-xs text-[#320C35]/50 hover:bg-[#320C35]/5 hover:text-[#320C35]"
+              aria-label="삭제"
             >
-              <span>🏷️</span>
-              <span>아이돌 프리셋</span>
+              ✕
             </button>
-            {onRemove && (
-              <button
-                type="button"
-                onClick={() => onRemove(person.id)}
-                className="flex h-7 w-7 items-center justify-center rounded-full text-xs text-[#320C35]/50 hover:bg-[#320C35]/5 hover:text-[#320C35]"
-                aria-label="삭제"
-              >
-                ✕
-              </button>
-            )}
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
       {/* 1행: 이름 & 성별 */}
