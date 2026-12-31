@@ -426,6 +426,17 @@ function ResultPageContent() {
   const currentMatch =
     matches.find((item) => item.id === selectedMatchId) ?? matches[0];
 
+  const isSoloResult = (apiResult?.member_count ?? analyses.length) === 1;
+
+  const soloSummaryFallback = useMemo(() => {
+    if (!isSoloResult || !currentMember) return "";
+    const topStat = [...currentMember.stats].sort((a, b) => b.score - a.score)[0];
+    if (topStat) {
+      return `${currentMember.displayName}님은 '${currentMember.archetypeTitle}' 성향으로, ${topStat.label}(${topStat.score}점) 강점이 가장 돋보이는 단독 오프 타입이에요.`;
+    }
+    return `${currentMember.displayName}님은 '${currentMember.archetypeTitle}' 성향으로, 내 페이스대로 오프를 즐기기 좋은 타입이에요.`;
+  }, [isSoloResult, currentMember]);
+
   const compatibilityStats = useMemo(() => {
     const isMulti = analyses.length >= 2;
     const rawStats = isMulti
@@ -504,6 +515,7 @@ function ResultPageContent() {
 
     const targetMembers = analyses.slice(0, 4);
     const count = targetMembers.length;
+    const isSoloShare = count === 1;
     const isOddThree = count === 3;
     const isTwoRow = count >= 3;
 
@@ -519,25 +531,77 @@ function ResultPageContent() {
     const padX = 28;
     const sectionGap = 28;
     const logoHeaderH = 74;
-    const cardPad = 32;
+    const cardPad = 36;
     const innerW = width - padX * 2 - cardPad * 2;
     const cardGap = 24;
 
-    const cols = count === 1 ? 1 : 2;
+    const cols = isSoloShare ? 1 : 2;
     const rows = isTwoRow ? 2 : 1;
-    const baseCardW = count === 1 ? Math.min(540, innerW) : (innerW - cardGap) / 2;
-    const cardH = 660;
+    const baseCardW = isSoloShare ? 620 : (innerW - cardGap) / 2;
+    const cardH = isSoloShare ? 760 : 660;
 
     const cardsSectionH = cardPad * 2 + rows * cardH + (rows - 1) * cardGap;
-    const summarySectionH = 250;
-    const height =
-      padX + logoHeaderH + 22 + cardsSectionH + sectionGap + summarySectionH + padX;
-    
+
+    const scoreNum =
+      typeof apiResult?.total_score === "number"
+        ? apiResult.total_score
+        : typeof apiResult?.compatibility?.total_score === "number"
+          ? apiResult.compatibility.total_score
+          : currentMatch?.score ?? 0;
+    const badgeLabel =
+      apiResult?.total_badge ||
+      apiResult?.compatibility?.total_badge ||
+      currentMatch?.badge ||
+      "";
+    const summaryText = (
+      apiResult?.summary ||
+      apiResult?.compatibility?.summary ||
+      currentMatch?.description ||
+      ""
+    )
+      .replace(/\s+/g, " ")
+      .trim();
+
     const canvas = document.createElement("canvas");
-    canvas.width = width;
-    canvas.height = height;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
+
+    // 총평 박스 텍스트 줄 수 미리 계산 (1인일 때 동적 높이)
+const sInnerX = padX + 32;
+    const sInnerW = width - sInnerX * 2;
+    const soloTextFont = "500 32px Pretendard, -apple-system, sans-serif";
+    const soloLineStep = 50;
+    const soloBoxPadX = 44;
+    const soloBoxPadY = 42;
+    const summaryLines: string[] = [];
+
+    if (isSoloShare && summaryText) {
+      ctx.font = soloTextFont;
+      const maxSummaryTextW = sInnerW - soloBoxPadX * 2;
+      let line = "";
+      for (const ch of summaryText) {
+        const test = line + ch;
+        if (ctx.measureText(test).width > maxSummaryTextW && line) {
+          summaryLines.push(line.trim());
+          line = ch;
+        } else {
+          line = test;
+        }
+      }
+      if (line.trim()) summaryLines.push(line.trim());
+    }
+
+    const soloSummaryBoxH =
+      summaryLines.length > 0
+        ? 156 + soloBoxPadY * 2 + (summaryLines.length - 1) * soloLineStep + 36 + 32
+        : 220;
+    const summarySectionH = isSoloShare ? soloSummaryBoxH : 250;
+
+    const height =
+      padX + logoHeaderH + 22 + cardsSectionH + sectionGap + summarySectionH + padX;
+
+    canvas.width = width;
+    canvas.height = height;
 
     ctx.fillStyle = "#FAFAFA";
     ctx.fillRect(0, 0, width, height);
@@ -569,8 +633,8 @@ function ResultPageContent() {
     ctx.textAlign = "left";
     ctx.font = "800 42px Pretendard, -apple-system, sans-serif";
     ctx.fillText(titleText, logoStartX + pillW + gapBetween, logoCenterY + 2);
-    
-    // 섹션 A: 유형 카드 박스
+
+    // --- 섹션 A: 유형 카드 박스 ---
     const cardsBoxY = padX + logoHeaderH + 22;
     ctx.fillStyle = "#FFFFFF";
     ctx.strokeStyle = "rgba(50, 12, 53, 0.16)";
@@ -584,21 +648,23 @@ function ResultPageContent() {
       const col = idx % cols;
       const row = Math.floor(idx / cols);
       const isCenteredLastCard =
-        count === 1 || (isOddThree && idx === targetMembers.length - 1);
+        isSoloShare || (isOddThree && idx === targetMembers.length - 1);
 
-      // 3인일 때 2행 카드를 가운데 정렬 (폭은 2열 카드 폭 유지)
       const cardW = baseCardW;
       const startX = isCenteredLastCard
         ? padX + cardPad + (innerW - cardW) / 2
         : padX + cardPad + col * (baseCardW + cardGap);
       const startY = cardsBoxY + cardPad + row * (cardH + cardGap);
 
-      ctx.fillStyle = idx === 0 ? "#FCFBF7" : "#FFFFFF";
-      ctx.strokeStyle =
-        idx === 0 ? "rgba(50, 12, 53, 0.65)" : "rgba(50, 12, 53, 0.22)";
-      ctx.lineWidth = idx === 0 ? 3 : 2;
+      ctx.fillStyle = isSoloShare || idx === 0 ? "#FCFBF7" : "#FFFFFF";
+      ctx.strokeStyle = isSoloShare
+        ? "rgba(50, 12, 53, 0.22)"
+        : idx === 0
+          ? "rgba(50, 12, 53, 0.65)"
+          : "rgba(50, 12, 53, 0.22)";
+      ctx.lineWidth = isSoloShare ? 2.5 : idx === 0 ? 3 : 2;
       ctx.beginPath();
-      ctx.roundRect(startX, startY, cardW, cardH, 36);
+      ctx.roundRect(startX, startY, cardW, cardH, 44);
       ctx.fill();
       ctx.stroke();
 
@@ -606,21 +672,30 @@ function ResultPageContent() {
       ctx.fillStyle = "#320C35";
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
-      ctx.font = "800 30px Pretendard, -apple-system, sans-serif";
-      ctx.fillText(item.displayName, startX + 28, startY + 46);
+      ctx.font = isSoloShare
+        ? "800 38px Pretendard, -apple-system, sans-serif"
+        : "800 30px Pretendard, -apple-system, sans-serif";
+      ctx.fillText(
+        item.displayName,
+        startX + (isSoloShare ? 44 : 28),
+        startY + (isSoloShare ? 64 : 46)
+      );
 
       ctx.fillStyle = idx === 0 ? "#260729" : "#EFE9B8";
-      ctx.strokeStyle = "#320C35";
-      ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(startX + cardW - 36, startY + 46, 13, 0, Math.PI * 2);
+      ctx.arc(
+        startX + cardW - (isSoloShare ? 52 : 36),
+        startY + (isSoloShare ? 64 : 46),
+        isSoloShare ? 16 : 13,
+        0,
+        Math.PI * 2
+      );
       ctx.fill();
-      ctx.stroke();
 
       // 원형 이미지
-      const circleR = 112;
+      const circleR = isSoloShare ? 156 : 112;
       const circleX = startX + cardW / 2;
-      const circleY = startY + 212;
+      const circleY = startY + (isSoloShare ? 276 : 212);
       const img = loadedImages[idx];
 
       ctx.save();
@@ -664,18 +739,22 @@ function ResultPageContent() {
       ctx.stroke();
 
       // 유형명
-      const titleY = startY + 376;
+      const titleY = startY + (isSoloShare ? 492 : 376);
       ctx.fillStyle = "#320C35";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.font = "800 34px Pretendard, -apple-system, sans-serif";
+      ctx.font = isSoloShare
+        ? "800 44px Pretendard, -apple-system, sans-serif"
+        : "800 34px Pretendard, -apple-system, sans-serif";
       ctx.fillText(item.archetypeTitle, circleX, titleY);
 
-      // 설명 (최대 4줄)
+      // 설명 (1인일 때 너비 제한 + 줄바꿈)
       ctx.fillStyle = "rgba(50, 12, 53, 0.75)";
-      ctx.font = "500 22px Pretendard, -apple-system, sans-serif";
+      ctx.font = isSoloShare
+        ? "500 24px Pretendard, -apple-system, sans-serif"
+        : "500 22px Pretendard, -apple-system, sans-serif";
       const plainDesc = item.archetypeDesc.replace(/\s+/g, " ").trim();
-      const maxDescW = cardW - 44;
+      const maxDescW = isSoloShare ? 370 : cardW - 44;
       const descLines: string[] = [];
       let currentLine = "";
 
@@ -690,30 +769,30 @@ function ResultPageContent() {
       }
       if (currentLine.trim()) descLines.push(currentLine.trim());
 
-      const lineStep = 28;
-      const descStartY = titleY + 52;
+      const lineStep = isSoloShare ? 34 : 28;
+      const descStartY = titleY + (isSoloShare ? 62 : 52);
       descLines.forEach((line, lIdx) => {
         ctx.fillText(line, circleX, descStartY + lIdx * lineStep);
       });
 
-      // 키워드 태그: 설명 끝에서 간격을 줄이고, 태그 간 간격은 넓힘
+      // 키워드 태그
       const tags = item.tags.slice(0, 3);
       if (tags.length > 0) {
-        ctx.font = "600 20px Pretendard, -apple-system, sans-serif";
-        const tagH = 42;
-        const gapX = 20; // 기존 12 -> 20
-        const gapY = 18; // 기존 12 -> 18
-        const row1 = tags.slice(0, 2);
-        const row2 = tags.slice(2, 3);
+        ctx.font = isSoloShare
+          ? "600 22px Pretendard, -apple-system, sans-serif"
+          : "600 20px Pretendard, -apple-system, sans-serif";
+        const tagH = isSoloShare ? 48 : 42;
+        const gapX = isSoloShare ? 16 : 20;
+        const gapY = 18;
 
         const descBottomY =
           descLines.length > 0
-            ? descStartY + (descLines.length - 1) * lineStep + 12
+            ? descStartY + (descLines.length - 1) * lineStep + 14
             : titleY + 26;
-        const tagsBaseY = descBottomY + 22 + tagH / 2;
+        const tagsBaseY = descBottomY + (isSoloShare ? 36 : 22) + tagH / 2;
 
         const drawTagRow = (rowTags: string[], yCenter: number) => {
-          const widths = rowTags.map((t) => ctx.measureText(t).width + 34);
+          const widths = rowTags.map((t) => ctx.measureText(t).width + 38);
           const totalW =
             widths.reduce((a, b) => a + b, 0) + gapX * (rowTags.length - 1);
           let tx = circleX - totalW / 2;
@@ -735,14 +814,18 @@ function ResultPageContent() {
           });
         };
 
-        drawTagRow(row1, tagsBaseY);
-        if (row2.length > 0) {
-          drawTagRow(row2, tagsBaseY + tagH + gapY);
+        if (isSoloShare) {
+          drawTagRow(tags, tagsBaseY);
+        } else {
+          drawTagRow(tags.slice(0, 2), tagsBaseY);
+          if (tags.length > 2) {
+            drawTagRow(tags.slice(2, 3), tagsBaseY + tagH + gapY);
+          }
         }
       }
     });
 
-    // 섹션 B: 총평 박스
+    // --- 섹션 B: 총평 박스 ---
     const summaryBoxY = cardsBoxY + cardsSectionH + sectionGap;
     ctx.fillStyle = "#FFFFFF";
     ctx.strokeStyle = "rgba(50, 12, 53, 0.16)";
@@ -752,27 +835,17 @@ function ResultPageContent() {
     ctx.fill();
     ctx.stroke();
 
-    const scoreNum =
-      typeof apiResult?.total_score === "number"
-        ? apiResult.total_score
-        : typeof apiResult?.compatibility?.total_score === "number"
-          ? apiResult.compatibility.total_score
-          : currentMatch?.score ?? 0;
-    const badgeLabel =
-      apiResult?.total_badge ||
-      apiResult?.compatibility?.total_badge ||
-      currentMatch?.badge ||
-      "";
-
-    const sInnerX = padX + 32;
-    const sInnerW = width - (padX + 32) * 2;
-    const sTitleY = summaryBoxY + 68;
+    const sTitleY = summaryBoxY + 74;
 
     ctx.fillStyle = "#320C35";
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
     ctx.font = "800 44px Pretendard, -apple-system, sans-serif";
-    ctx.fillText(`총평 : ${scoreNum}점`, sInnerX, sTitleY);
+    ctx.fillText(
+      isSoloShare ? "총평" : `총평 : ${scoreNum}점`,
+      sInnerX,
+      sTitleY
+    );
 
     if (badgeLabel) {
       ctx.font = "800 28px Pretendard, -apple-system, sans-serif";
@@ -793,43 +866,72 @@ function ResultPageContent() {
       ctx.fillText(badgeLabel, badgeX + badgeW / 2, sTitleY + 1);
     }
 
-    const barY = summaryBoxY + 158;
-    const barH = 22;
-    const clamped = Math.min(100, Math.max(0, scoreNum));
-    const handleX = sInnerX + (sInnerW * clamped) / 100;
+    if (isSoloShare) {
+      if (summaryLines.length > 0) {
+        const boxY = summaryBoxY + 142;
+        const boxH =
+          soloBoxPadY * 2 + (summaryLines.length - 1) * soloLineStep + 36;
 
-    ctx.fillStyle = "#FAF8EB";
-    ctx.strokeStyle = "rgba(50, 12, 53, 0.16)";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.roundRect(sInnerX, barY, sInnerW, barH, barH / 2);
-    ctx.fill();
-    ctx.stroke();
+        ctx.fillStyle = "#FCFBF7";
+        ctx.strokeStyle = "rgba(50, 12, 53, 0.16)";
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.roundRect(sInnerX, boxY, sInnerW, boxH, 36);
+        ctx.fill();
+        ctx.stroke();
 
-    ctx.fillStyle = "#EFE9B8";
-    ctx.beginPath();
-    ctx.roundRect(sInnerX, barY, (sInnerW * clamped) / 100, barH, barH / 2);
-    ctx.fill();
+        ctx.fillStyle = "rgba(50, 12, 53, 0.88)";
+        ctx.font = soloTextFont;
+        ctx.textAlign = "left";
+        ctx.textBaseline = "top";
+        summaryLines.forEach((line, i) => {
+          ctx.fillText(
+            line,
+            sInnerX + soloBoxPadX,
+            boxY + soloBoxPadY + i * soloLineStep
+          );
+        });
+        ctx.textBaseline = "middle";
+      }
+    } else {
+      const barY = summaryBoxY + 158;
+      const barH = 22;
+      const clamped = Math.min(100, Math.max(0, scoreNum));
+      const handleX = sInnerX + (sInnerW * clamped) / 100;
 
-    ctx.fillStyle = "#320C35";
-    ctx.strokeStyle = "#F2EEBF";
-    ctx.lineWidth = 6;
-    ctx.beginPath();
-    ctx.arc(handleX, barY + barH / 2, 24, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
+      ctx.fillStyle = "#FAF8EB";
+      ctx.strokeStyle = "rgba(50, 12, 53, 0.16)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(sInnerX, barY, sInnerW, barH, barH / 2);
+      ctx.fill();
+      ctx.stroke();
 
-    ctx.fillStyle = "#FFFFFF";
-    ctx.beginPath();
-    ctx.arc(handleX, barY + barH / 2, 7, 0, Math.PI * 2);
-    ctx.fill();
+      ctx.fillStyle = "#EFE9B8";
+      ctx.beginPath();
+      ctx.roundRect(sInnerX, barY, (sInnerW * clamped) / 100, barH, barH / 2);
+      ctx.fill();
 
-    ctx.fillStyle = "rgba(50, 12, 53, 0.5)";
-    ctx.font = "500 24px Pretendard, -apple-system, sans-serif";
-    ctx.textAlign = "left";
-    ctx.fillText("0", sInnerX, barY + 56);
-    ctx.textAlign = "right";
-    ctx.fillText("100", sInnerX + sInnerW, barY + 56);
+      ctx.fillStyle = "#320C35";
+      ctx.strokeStyle = "#F2EEBF";
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.arc(handleX, barY + barH / 2, 24, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#FFFFFF";
+      ctx.beginPath();
+      ctx.arc(handleX, barY + barH / 2, 7, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "rgba(50, 12, 53, 0.5)";
+      ctx.font = "500 24px Pretendard, -apple-system, sans-serif";
+      ctx.textAlign = "left";
+      ctx.fillText("0", sInnerX, barY + 56);
+      ctx.textAlign = "right";
+      ctx.fillText("100", sInnerX + sInnerW, barY + 56);
+    }
 
     try {
       setShareImageUrl(canvas.toDataURL("image/png"));
@@ -976,6 +1078,10 @@ function ResultPageContent() {
     currentMatch?.description ||
     "";
 
+    const soloCommentDisplay = isSoloResult
+    ? totalSummaryDisplay || soloSummaryFallback
+    : totalSummaryDisplay;
+    
   const cautionTextDisplay = apiResult?.caution ?? currentMatch?.cautionTitle ?? "";
   const tipTextDisplay = apiResult?.tip ?? currentMatch?.cautionTip ?? "";
 
@@ -1018,20 +1124,23 @@ function ResultPageContent() {
         >
           {analyses.map((item, idx) => {
             const isSolo = analyses.length === 1;
+            const isCenteredThird = analyses.length === 3 && idx === 2;
             const isSelected = comparedIndices.includes(idx);
             const hasValidImage =
               Boolean(item.imageUrl) && !brokenImages[item.imageUrl!];
 
-            return (
+            const cardElement = (
               <div
                 key={item.memberId}
                 onClick={() => handleChipClick(idx)}
                 className={`flex cursor-pointer flex-col justify-between rounded-[26px] border transition ${
                   isSolo
                     ? "w-full max-w-[330px] border-[#320C35]/12 bg-[#FCFBF7] px-5 py-5 shadow-[0_6px_20px_rgba(50,12,53,0.04)]"
-                    : isSelected
-                      ? "border-[#320C35] bg-[#FAFAFA] p-3.5"
-                      : "border-[#320C35]/15 bg-white p-3.5 hover:border-[#320C35]/40"
+                    : isCenteredThird
+                      ? "w-[calc(50%-0.375rem)] border-[#320C35]/15 bg-white p-3.5 hover:border-[#320C35]/40"
+                      : isSelected
+                        ? "border-[#320C35] bg-[#FAFAFA] p-3.5"
+                        : "border-[#320C35]/15 bg-white p-3.5 hover:border-[#320C35]/40"
                 }`}
               >
                 <div>
@@ -1110,6 +1219,19 @@ function ResultPageContent() {
                 </div>
               </div>
             );
+
+            if (isCenteredThird) {
+              return (
+                <div
+                  key={item.memberId}
+                  className="col-span-2 flex justify-center"
+                >
+                  {cardElement}
+                </div>
+              );
+            }
+
+            return cardElement;
           })}
         </div>
       </section>
@@ -1409,7 +1531,9 @@ function ResultPageContent() {
       <section className="rounded-3xl border border-[#320C35]/15 bg-white p-5">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-[22px] font-extrabold tracking-tight text-[#320C35]">
-            {summaryNum} · 총평 : {totalScoreDisplay}점
+            {isSoloResult
+              ? `${summaryNum} · 총평`
+              : `${summaryNum} · 총평 : ${totalScoreDisplay}점`}
           </h2>
           {totalBadgeDisplay && (
             <span className="rounded-full border-[1.5px] border-[#320C35] bg-[#EFE9B8] px-4 py-1.5 text-xs font-extrabold text-[#320C35]">
@@ -1418,32 +1542,34 @@ function ResultPageContent() {
           )}
         </div>
 
-        <div className="mt-5">
-          <div className="relative h-2.5 w-full overflow-visible rounded-full border border-[#320C35]/15 bg-[#FAF8EB]">
-            <div
-              className="h-full rounded-full bg-[#EFE9B8]"
-              style={{
-                width: `${Math.min(100, Math.max(0, totalScoreDisplay))}%`,
-              }}
-            />
-            <span
-              className="absolute top-1/2 flex h-6 w-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-[#F2EEBF] bg-[#320C35]"
-              style={{
-                left: `${Math.min(100, Math.max(0, totalScoreDisplay))}%`,
-              }}
-            >
-              <span className="h-2 w-2 rounded-full bg-white" />
-            </span>
+        {!isSoloResult && (
+          <div className="mt-5">
+            <div className="relative h-2.5 w-full overflow-visible rounded-full border border-[#320C35]/15 bg-[#FAF8EB]">
+              <div
+                className="h-full rounded-full bg-[#EFE9B8]"
+                style={{
+                  width: `${Math.min(100, Math.max(0, totalScoreDisplay))}%`,
+                }}
+              />
+              <span
+                className="absolute top-1/2 flex h-6 w-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-[#F2EEBF] bg-[#320C35]"
+                style={{
+                  left: `${Math.min(100, Math.max(0, totalScoreDisplay))}%`,
+                }}
+              >
+                <span className="h-2 w-2 rounded-full bg-white" />
+              </span>
+            </div>
+            <div className="mt-2 flex justify-between text-xs font-medium text-[#320C35]/50">
+              <span>0</span>
+              <span>100</span>
+            </div>
           </div>
-          <div className="mt-2 flex justify-between text-xs font-medium text-[#320C35]/50">
-            <span>0</span>
-            <span>100</span>
-          </div>
-        </div>
+        )}
 
-        {totalSummaryDisplay && (
+        {soloCommentDisplay && (
           <div className="mt-3.5 rounded-2xl border border-[#320C35]/10 bg-[#FCFBF7] p-4 text-xs leading-relaxed text-[#320C35]/85">
-            {totalSummaryDisplay}
+            {soloCommentDisplay}
           </div>
         )}
       </section>
