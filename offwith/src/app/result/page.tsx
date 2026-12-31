@@ -487,125 +487,271 @@ function ResultPageContent() {
     setTimeout(() => setCopied(false), 2000);
   };
 
-  const handleOpenShareModal = () => {
+  const loadCanvasImage = (src?: string): Promise<HTMLImageElement | null> => {
+  if (!src || typeof Image === "undefined") return Promise.resolve(null);
+
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+  };
+
+  const handleOpenShareModal = async () => {
     if (typeof document === "undefined" || analyses.length === 0) return;
 
-    const count = analyses.length;
+    const targetMembers = analyses.slice(0, 4);
+    const count = targetMembers.length;
+    const isOddThree = count === 3;
     const isTwoRow = count >= 3;
 
+    const loadedImages = await Promise.all(
+      targetMembers.map((item) =>
+        brokenImages[item.imageUrl ?? ""]
+          ? Promise.resolve(null)
+          : loadCanvasImage(item.imageUrl)
+      )
+    );
+
+    const width = 960;
+    const padX = 28;
+    const sectionGap = 28;
+    const logoHeaderH = 74;
+    const cardPad = 32;
+    const innerW = width - padX * 2 - cardPad * 2;
+    const cardGap = 24;
+
+    const cols = count === 1 ? 1 : 2;
+    const rows = isTwoRow ? 2 : 1;
+    const baseCardW = count === 1 ? Math.min(540, innerW) : (innerW - cardGap) / 2;
+    const cardH = 660;
+
+    const cardsSectionH = cardPad * 2 + rows * cardH + (rows - 1) * cardGap;
+    const summarySectionH = 250;
+    const height =
+      padX + logoHeaderH + 22 + cardsSectionH + sectionGap + summarySectionH + padX;
+    
     const canvas = document.createElement("canvas");
-    canvas.width = 760;
-    canvas.height = isTwoRow ? 1040 : 780;
+    canvas.width = width;
+    canvas.height = height;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
     ctx.fillStyle = "#FAFAFA";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillRect(0, 0, width, height);
 
-    ctx.fillStyle = "#FFFFFF";
-    ctx.strokeStyle = "#320C35";
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.roundRect(24, 24, canvas.width - 48, canvas.height - 48, 36);
-    ctx.fill();
-    ctx.stroke();
+    // --- 상단 OFFWITH 오프위드 로고 ---
+    const logoCenterY = padX + logoHeaderH / 2;
+    const pillW = 196;
+    const pillH = 54;
 
-    const headerY = 62;
+    ctx.font = "800 42px Pretendard, -apple-system, sans-serif";
+    const titleText = "오프위드";
+    const titleW = ctx.measureText(titleText).width;
+    const gapBetween = 22;
+    const totalLogoW = pillW + gapBetween + titleW;
+    const logoStartX = (width - totalLogoW) / 2;
+
     ctx.fillStyle = "#320C35";
     ctx.beginPath();
-    ctx.roundRect(56, headerY, 134, 42, 21);
+    ctx.roundRect(logoStartX, logoCenterY - pillH / 2, pillW, pillH, pillH / 2);
     ctx.fill();
 
     ctx.fillStyle = "#F2EEBF";
-    ctx.font = "800 17px sans-serif";
+    ctx.font = "800 24px Pretendard, -apple-system, sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText("OFFWITH", 123, headerY + 27);
+    ctx.textBaseline = "middle";
+    ctx.fillText("OFFWITH", logoStartX + pillW / 2, logoCenterY + 1);
 
     ctx.fillStyle = "#320C35";
     ctx.textAlign = "left";
-    ctx.font = "800 26px sans-serif";
-    ctx.fillText("우리 오프 같이 뛰어도 될까?", 206, headerY + 32);
+    ctx.font = "800 42px Pretendard, -apple-system, sans-serif";
+    ctx.fillText(titleText, logoStartX + pillW + gapBetween, logoCenterY + 2);
+    
+    // 섹션 A: 유형 카드 박스
+    const cardsBoxY = padX + logoHeaderH + 22;
+    ctx.fillStyle = "#FFFFFF";
+    ctx.strokeStyle = "rgba(50, 12, 53, 0.16)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(padX, cardsBoxY, width - padX * 2, cardsSectionH, 36);
+    ctx.fill();
+    ctx.stroke();
 
-    const gridX = 56;
-    const gridY = 128;
-    const gridW = canvas.width - 112;
-    const gap = 20;
-
-    const cols = count === 1 ? 1 : 2;
-    const rows = count >= 3 ? 2 : 1;
-    const cardW = cols === 1 ? Math.min(360, gridW) : (gridW - gap) / 2;
-    const cardH = 350;
-    const startX = cols === 1 ? gridX + (gridW - cardW) / 2 : gridX;
-
-    analyses.slice(0, 4).forEach((item, idx) => {
+    targetMembers.forEach((item, idx) => {
       const col = idx % cols;
       const row = Math.floor(idx / cols);
-      const cx = startX + col * (cardW + gap);
-      const cy = gridY + row * (cardH + gap);
+      const isCenteredLastCard =
+        count === 1 || (isOddThree && idx === targetMembers.length - 1);
 
-      ctx.fillStyle = "#FCFBF7";
-      ctx.strokeStyle = "rgba(50, 12, 53, 0.14)";
-      ctx.lineWidth = 2;
+      // 3인일 때 2행 카드를 가운데 정렬 (폭은 2열 카드 폭 유지)
+      const cardW = baseCardW;
+      const startX = isCenteredLastCard
+        ? padX + cardPad + (innerW - cardW) / 2
+        : padX + cardPad + col * (baseCardW + cardGap);
+      const startY = cardsBoxY + cardPad + row * (cardH + cardGap);
+
+      ctx.fillStyle = idx === 0 ? "#FCFBF7" : "#FFFFFF";
+      ctx.strokeStyle =
+        idx === 0 ? "rgba(50, 12, 53, 0.65)" : "rgba(50, 12, 53, 0.22)";
+      ctx.lineWidth = idx === 0 ? 3 : 2;
       ctx.beginPath();
-      ctx.roundRect(cx, cy, cardW, cardH, 26);
+      ctx.roundRect(startX, startY, cardW, cardH, 36);
       ctx.fill();
       ctx.stroke();
 
+      // 이름 & 점
       ctx.fillStyle = "#320C35";
       ctx.textAlign = "left";
-      ctx.font = "800 18px sans-serif";
-      ctx.fillText(item.displayName, cx + 22, cy + 36);
+      ctx.textBaseline = "middle";
+      ctx.font = "800 30px Pretendard, -apple-system, sans-serif";
+      ctx.fillText(item.displayName, startX + 28, startY + 46);
 
-      ctx.fillStyle = idx === 0 ? "#320C35" : "#EFE9B8";
-      ctx.strokeStyle = "#320C35";
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.arc(cx + cardW - 26, cy + 30, 8, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      const circleR = 64;
-      const circleX = cx + cardW / 2;
-      const circleY = cy + 124;
-      ctx.fillStyle = "#EFE9B8";
+      ctx.fillStyle = idx === 0 ? "#260729" : "#EFE9B8";
       ctx.strokeStyle = "#320C35";
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(circleX, circleY, circleR, 0, Math.PI * 2);
+      ctx.arc(startX + cardW - 36, startY + 46, 13, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
+      // 원형 이미지
+      const circleR = 112;
+      const circleX = startX + cardW / 2;
+      const circleY = startY + 212;
+      const img = loadedImages[idx];
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(circleX, circleY, circleR, 0, Math.PI * 2);
+      ctx.fillStyle = "#FAFAFA";
+      ctx.fill();
+      ctx.clip();
+
+      if (img) {
+        const diameter = circleR * 2;
+        const scale = Math.max(diameter / img.width, diameter / img.height);
+        const drawW = img.width * scale;
+        const drawH = img.height * scale;
+        ctx.drawImage(
+          img,
+          circleX - drawW / 2,
+          circleY - drawH / 2,
+          drawW,
+          drawH
+        );
+      } else {
+        ctx.fillStyle = "#EFE9B8";
+        ctx.fillRect(
+          circleX - circleR,
+          circleY - circleR,
+          circleR * 2,
+          circleR * 2
+        );
+        ctx.fillStyle = "#320C35";
+        ctx.font = "800 26px Pretendard, -apple-system, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(item.displayName, circleX, circleY);
+      }
+      ctx.restore();
+
+      ctx.strokeStyle = "#320C35";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(circleX, circleY, circleR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // 유형명
+      const titleY = startY + 376;
       ctx.fillStyle = "#320C35";
       ctx.textAlign = "center";
-      ctx.font = "800 22px sans-serif";
-      ctx.fillText(item.archetypeTitle, circleX, cy + 228);
+      ctx.textBaseline = "middle";
+      ctx.font = "800 34px Pretendard, -apple-system, sans-serif";
+      ctx.fillText(item.archetypeTitle, circleX, titleY);
 
-      ctx.fillStyle = "rgba(50, 12, 53, 0.85)";
-      ctx.font = "700 20px sans-serif";
+      // 설명 (최대 4줄)
+      ctx.fillStyle = "rgba(50, 12, 53, 0.75)";
+      ctx.font = "500 22px Pretendard, -apple-system, sans-serif";
       const plainDesc = item.archetypeDesc.replace(/\s+/g, " ").trim();
-      const charsPerLine = 10;
-      const chunkLines: string[] = [];
+      const maxDescW = cardW - 44;
+      const descLines: string[] = [];
+      let currentLine = "";
 
-      for (let i = 0; i < plainDesc.length; i += charsPerLine) {
-        chunkLines.push(plainDesc.slice(i, i + charsPerLine).trim());
+      for (const ch of plainDesc) {
+        const testLine = currentLine + ch;
+        if (ctx.measureText(testLine).width > maxDescW && currentLine) {
+          descLines.push(currentLine.trim());
+          currentLine = ch;
+        } else {
+          currentLine = testLine;
+        }
       }
+      if (currentLine.trim()) descLines.push(currentLine.trim());
 
-      const lineGap = 28;
-      const startTextY = cy + 264;
-      const maxAvailableLines = Math.max(
-        1,
-        Math.floor((cy + cardH - 18 - startTextY) / lineGap)
-      );
+      const lineStep = 28;
+      const descStartY = titleY + 52;
+      descLines.forEach((line, lIdx) => {
+        ctx.fillText(line, circleX, descStartY + lIdx * lineStep);
+      });
 
-      chunkLines
-        .filter(Boolean)
-        .slice(0, maxAvailableLines)
-        .forEach((line, lIdx) => {
-          ctx.fillText(line, circleX, startTextY + lIdx * lineGap);
-        });
+      // 키워드 태그: 설명 끝에서 간격을 줄이고, 태그 간 간격은 넓힘
+      const tags = item.tags.slice(0, 3);
+      if (tags.length > 0) {
+        ctx.font = "600 20px Pretendard, -apple-system, sans-serif";
+        const tagH = 42;
+        const gapX = 20; // 기존 12 -> 20
+        const gapY = 18; // 기존 12 -> 18
+        const row1 = tags.slice(0, 2);
+        const row2 = tags.slice(2, 3);
+
+        const descBottomY =
+          descLines.length > 0
+            ? descStartY + (descLines.length - 1) * lineStep + 12
+            : titleY + 26;
+        const tagsBaseY = descBottomY + 22 + tagH / 2;
+
+        const drawTagRow = (rowTags: string[], yCenter: number) => {
+          const widths = rowTags.map((t) => ctx.measureText(t).width + 34);
+          const totalW =
+            widths.reduce((a, b) => a + b, 0) + gapX * (rowTags.length - 1);
+          let tx = circleX - totalW / 2;
+
+          rowTags.forEach((tag, tIdx) => {
+            const tw = widths[tIdx];
+            ctx.fillStyle = "#FFFFFF";
+            ctx.strokeStyle = "rgba(50, 12, 53, 0.16)";
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.roundRect(tx, yCenter - tagH / 2, tw, tagH, tagH / 2);
+            ctx.fill();
+            ctx.stroke();
+
+            ctx.fillStyle = "rgba(50, 12, 53, 0.85)";
+            ctx.textAlign = "center";
+            ctx.fillText(tag, tx + tw / 2, yCenter + 1);
+            tx += tw + gapX;
+          });
+        };
+
+        drawTagRow(row1, tagsBaseY);
+        if (row2.length > 0) {
+          drawTagRow(row2, tagsBaseY + tagH + gapY);
+        }
+      }
     });
 
-    const summaryY = gridY + rows * (cardH + gap) + 18;
+    // 섹션 B: 총평 박스
+    const summaryBoxY = cardsBoxY + cardsSectionH + sectionGap;
+    ctx.fillStyle = "#FFFFFF";
+    ctx.strokeStyle = "rgba(50, 12, 53, 0.16)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(padX, summaryBoxY, width - padX * 2, summarySectionH, 36);
+    ctx.fill();
+    ctx.stroke();
+
     const scoreNum =
       typeof apiResult?.total_score === "number"
         ? apiResult.total_score
@@ -617,57 +763,79 @@ function ResultPageContent() {
       apiResult?.compatibility?.total_badge ||
       currentMatch?.badge ||
       "";
+
+    const sInnerX = padX + 32;
+    const sInnerW = width - (padX + 32) * 2;
+    const sTitleY = summaryBoxY + 68;
+
     ctx.fillStyle = "#320C35";
     ctx.textAlign = "left";
-    ctx.font = "800 28px sans-serif";
-    ctx.fillText(`총평 : ${scoreNum}점`, 56, summaryY + 34);
+    ctx.textBaseline = "middle";
+    ctx.font = "800 44px Pretendard, -apple-system, sans-serif";
+    ctx.fillText(`총평 : ${scoreNum}점`, sInnerX, sTitleY);
 
     if (badgeLabel) {
-      ctx.font = "800 17px sans-serif";
-      const badgeW = Math.max(150, ctx.measureText(badgeLabel).width + 40);
-      const badgeX = canvas.width - 56 - badgeW;
-      const badgeY = summaryY + 4;
+      ctx.font = "800 28px Pretendard, -apple-system, sans-serif";
+      const badgeW = Math.max(220, ctx.measureText(badgeLabel).width + 64);
+      const badgeH = 68;
+      const badgeX = width - sInnerX - badgeW;
 
       ctx.fillStyle = "#EFE9B8";
       ctx.strokeStyle = "#320C35";
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.roundRect(badgeX, badgeY, badgeW, 42, 21);
+      ctx.roundRect(badgeX, sTitleY - badgeH / 2, badgeW, badgeH, badgeH / 2);
       ctx.fill();
       ctx.stroke();
 
       ctx.fillStyle = "#320C35";
       ctx.textAlign = "center";
-      ctx.fillText(badgeLabel, badgeX + badgeW / 2, badgeY + 27);
+      ctx.fillText(badgeLabel, badgeX + badgeW / 2, sTitleY + 1);
     }
 
-    const barX = 56;
-    const barY = summaryY + 76;
-    const barW = canvas.width - 112;
+    const barY = summaryBoxY + 158;
+    const barH = 22;
     const clamped = Math.min(100, Math.max(0, scoreNum));
-    const handleX = barX + (barW * clamped) / 100;
+    const handleX = sInnerX + (sInnerW * clamped) / 100;
 
-    ctx.fillStyle = "#EFE9B8";
+    ctx.fillStyle = "#FAF8EB";
+    ctx.strokeStyle = "rgba(50, 12, 53, 0.16)";
+    ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.roundRect(barX, barY, barW, 10, 5);
-    ctx.fill();
-
-    ctx.fillStyle = "#FFFFFF";
-    ctx.strokeStyle = "#320C35";
-    ctx.lineWidth = 5;
-    ctx.beginPath();
-    ctx.arc(handleX, barY + 5, 11, 0, Math.PI * 2);
+    ctx.roundRect(sInnerX, barY, sInnerW, barH, barH / 2);
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = "rgba(50, 12, 53, 0.5)";
-    ctx.font = "500 15px sans-serif";
-    ctx.textAlign = "left";
-    ctx.fillText("0", barX, barY + 34);
-    ctx.textAlign = "right";
-    ctx.fillText("100", barX + barW, barY + 34);
+    ctx.fillStyle = "#EFE9B8";
+    ctx.beginPath();
+    ctx.roundRect(sInnerX, barY, (sInnerW * clamped) / 100, barH, barH / 2);
+    ctx.fill();
 
-    setShareImageUrl(canvas.toDataURL("image/png"));
+    ctx.fillStyle = "#320C35";
+    ctx.strokeStyle = "#F2EEBF";
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.arc(handleX, barY + barH / 2, 24, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#FFFFFF";
+    ctx.beginPath();
+    ctx.arc(handleX, barY + barH / 2, 7, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "rgba(50, 12, 53, 0.5)";
+    ctx.font = "500 24px Pretendard, -apple-system, sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillText("0", sInnerX, barY + 56);
+    ctx.textAlign = "right";
+    ctx.fillText("100", sInnerX + sInnerW, barY + 56);
+
+    try {
+      setShareImageUrl(canvas.toDataURL("image/png"));
+    } catch {
+      setShareImageUrl(null);
+    }
   };
 
   const center = 130;
